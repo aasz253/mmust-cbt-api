@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    hash_token,
+    utcnow,
+    verify_password,
+)
+from app.models import LecturerProfile, RefreshToken, User
+from app.schemas.auth import (
+    LoginRequest,
+    LoginResponse,
+    MessageResponse,
+    RefreshRequest,
+    TokenPair,
+    UserMe,
+)
+from app.services.audit import write_audit
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def _token_response(user: User) -> LoginResponse:
+    access = create_access_token(str(user.id), user.role)
+    refresh = create_refresh_token(str(user.id), user.role)
+    return LoginResponse(
+        access_token=access,
+        refresh_token=refresh,
+        expires_in=settings.access_token_expire_minutes * 60,
+        user=UserMe.model_validate(user),
+    )
+
+
+@router.post("/login", response_model=LoginResponse)
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> LoginResponse:
+    identifier = payload.identifier.strip()
+    user = db.scalar(
+        select(User).where(
+            or_(
+                User.email == identifier.lower(),
+                User.registration_number == identifier.upper(),
+                User.id.in_(
+                    select(LecturerProfile.user_id).where(
+                        LecturerProfile.staff_number == identifier.upper()
+                    )
+                ),
+            )
+        )
+    )
+    if user is None or not verify_password(payload.password, user.password_hash):
+        write_audit(
+            db,
+            actor_id=None,
+            action="LOGIN_FAILED",
+            entity_type="user",
+            details={"identifier": identifier[:120]},
+            request=request,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials. Check your email/registration number and password.",
+        )
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
+
+    user.last_login_at = utcnow()
+    response = _token_response(user)
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(response.refresh_token),
+            expires_at=utcnow() + timedelta(days=settings.refresh_token_expire_days),
+        )
+    )
+    write_audit(
+        db,
+        actor_id=user.id,
+        action="LOGIN_SUCCESS",
+        entity_type="user",
+        entity_id=str(user.id),
+        request=request,
+    )
+    db.commit()
+    return response
+
+
+@router.post("/refresh", response_model=TokenPair)
+def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenPair:
+    token_payload = decode_token(payload.refresh_token, expected_type="refresh")
+    record = db.scalar(
+        select(RefreshToken).where(
+            RefreshToken.token_hash == hash_token(payload.refresh_token),
+            RefreshToken.revoked_at.is_(None),
+        )
+    )
+    if record is None or record.expires_at.replace(tzinfo=None) < utcnow().replace(tzinfo=None):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token is invalid or expired"
+        )
+    user = db.get(User, record.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account unavailable")
+
+    # Rotate refresh tokens so a stolen token cannot be replayed.
+    record.revoked_at = utcnow()
+    access = create_access_token(str(user.id), user.role)
+    new_refresh = create_refresh_token(str(user.id), user.role)
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(new_refresh),
+            expires_at=utcnow() + timedelta(days=settings.refresh_token_expire_days),
+        )
+    )
+    db.commit()
+    return TokenPair(
+        access_token=access,
+        refresh_token=new_refresh,
+        expires_in=settings.access_token_expire_minutes * 60,
+    )
+
+
+@router.post("/logout", response_model=MessageResponse)
+def logout(
+    payload: RefreshRequest,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+) -> MessageResponse:
+    record = db.scalar(
+        select(RefreshToken).where(RefreshToken.token_hash == hash_token(payload.refresh_token))
+    )
+    if record and record.revoked_at is None:
+        record.revoked_at = utcnow()
+        db.commit()
+    return MessageResponse(message="Signed out successfully")
+
+
+@router.get("/me", response_model=UserMe)
+def me(user: User = Depends(get_current_user)) -> UserMe:
+    return UserMe.model_validate(user)

@@ -1,0 +1,328 @@
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.deps import get_client_ip, require_student
+from app.core.database import get_db
+from app.core.security import utcnow
+from app.models import (
+    AttemptStatus,
+    Examination,
+    ExaminationAttempt,
+    StudentAnswer,
+    User,
+)
+from app.schemas.exam import (
+    AnswerSaveRequest,
+    AnswerSaveResponse,
+    AttemptState,
+    ExamDetail,
+    HeartbeatRequest,
+    HeartbeatResponse,
+    SubmitRequest,
+    SubmitResponse,
+)
+from app.services.exam_delivery import build_attempt_state, create_attempt, get_result
+from app.services.exam_results import finalize_expired_attempts, mark_attempt
+from app.services.serializers import build_exam_detail, build_result_public, get_attempt_for_student
+from app.utils.time import ensure_utc, seconds_remaining
+
+router = APIRouter(prefix="/examinations", tags=["Examinations"])
+
+
+def _load_exam(db: Session, exam_id: uuid.UUID) -> Examination:
+    exam = db.scalar(
+        select(Examination)
+        .where(Examination.id == exam_id)
+        .options(
+            selectinload(Examination.course),
+            selectinload(Examination.creator).selectinload(User.lecturer_profile),
+        )
+    )
+    if exam is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Examination not found")
+    return exam
+
+
+def _load_owned_attempt(
+    db: Session,
+    exam_id: uuid.UUID,
+    student: User,
+    *,
+    lock: bool = False,
+) -> ExaminationAttempt:
+    query = select(ExaminationAttempt).where(
+        ExaminationAttempt.examination_id == exam_id,
+        ExaminationAttempt.student_id == student.id,
+    )
+    if lock:
+        query = query.with_for_update()
+    attempt = db.scalar(query)
+    if attempt is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No examination attempt was found for this student",
+        )
+    if attempt.student_id != student.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    return attempt
+
+
+def _expire_if_needed(db: Session, attempt: ExaminationAttempt, exam: Examination) -> None:
+    if attempt.status != AttemptStatus.IN_PROGRESS.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This examination attempt has already been submitted",
+        )
+    if ensure_utc(attempt.deadline_at) <= utcnow():
+        mark_attempt(db, attempt, timed_out=True)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Examination time has expired. Your saved answers were submitted automatically.",
+        )
+
+
+@router.get("/{exam_id}", response_model=ExamDetail)
+def get_examination(
+    exam_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    student: User = Depends(require_student),
+) -> ExamDetail:
+    finalize_expired_attempts(db, examination_id=exam_id)
+    exam = _load_exam(db, exam_id)
+    if exam.status == "draft":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Examination not found")
+    attempt = get_attempt_for_student(db, exam_id, student)
+    return build_exam_detail(exam, attempt)
+
+
+@router.post("/{exam_id}/start", response_model=AttemptState)
+def start_examination(
+    exam_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    student: User = Depends(require_student),
+) -> AttemptState:
+    exam = _load_exam(db, exam_id)
+    now = utcnow()
+    if exam.status != "published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This examination is not open for candidates",
+        )
+    if now < ensure_utc(exam.starts_at):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This examination opens at {ensure_utc(exam.starts_at).isoformat()}",
+        )
+    if now >= ensure_utc(exam.closes_at):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This examination has closed",
+        )
+
+    existing = db.scalar(
+        select(ExaminationAttempt).where(
+            ExaminationAttempt.examination_id == exam_id,
+            ExaminationAttempt.student_id == student.id,
+        )
+    )
+    if existing is not None:
+        if existing.status == AttemptStatus.IN_PROGRESS.value:
+            _expire_if_needed(db, existing, exam)
+            return build_attempt_state(db, existing)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You have already attempted this examination. Only one attempt is permitted.",
+        )
+
+    try:
+        attempt = create_attempt(
+            db,
+            examination=exam,
+            student=student,
+            request_user_agent=request.headers.get("user-agent"),
+            ip_address=get_client_ip(request),
+        )
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(
+            select(ExaminationAttempt).where(
+                ExaminationAttempt.examination_id == exam_id,
+                ExaminationAttempt.student_id == student.id,
+            )
+        )
+        if existing and existing.status == AttemptStatus.IN_PROGRESS.value:
+            return build_attempt_state(db, existing)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An attempt already exists for this examination",
+        )
+    return build_attempt_state(db, attempt)
+
+
+@router.get("/{exam_id}/attempt", response_model=AttemptState)
+def recover_attempt(
+    exam_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    student: User = Depends(require_student),
+) -> AttemptState:
+    attempt = _load_owned_attempt(db, exam_id, student)
+    _expire_if_needed(db, attempt, _load_exam(db, exam_id))
+    return build_attempt_state(db, attempt)
+
+
+@router.post("/{exam_id}/answer", response_model=AnswerSaveResponse)
+def save_answer(
+    exam_id: uuid.UUID,
+    payload: AnswerSaveRequest,
+    db: Session = Depends(get_db),
+    student: User = Depends(require_student),
+) -> AnswerSaveResponse:
+    exam = _load_exam(db, exam_id)
+    attempt = _load_owned_attempt(db, exam_id, student, lock=True)
+    _expire_if_needed(db, attempt, exam)
+
+    valid_question_ids = {uuid.UUID(question_id) for question_id in attempt.question_order}
+    if payload.question_id not in valid_question_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Question does not belong to this examination attempt",
+        )
+
+    answer = db.scalar(
+        select(StudentAnswer).where(
+            StudentAnswer.attempt_id == attempt.id,
+            StudentAnswer.question_id == payload.question_id,
+        )
+    )
+    if payload.selected_option_id is not None:
+        from app.models import QuestionOption
+
+        option = db.get(QuestionOption, payload.selected_option_id)
+        if option is None or option.question_id != payload.question_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Selected option does not belong to this question",
+            )
+    if answer is None:
+        answer = StudentAnswer(
+            attempt_id=attempt.id,
+            question_id=payload.question_id,
+        )
+        db.add(answer)
+    if payload.selected_option_id is not None:
+        answer.selected_option_id = payload.selected_option_id
+        answer.answered_at = utcnow()
+    if payload.is_flagged is not None:
+        answer.is_flagged = payload.is_flagged
+    if payload.current_question_index is not None:
+        attempt.current_question_index = min(
+            payload.current_question_index, max(0, len(attempt.question_order) - 1)
+        )
+    attempt.last_saved_at = utcnow()
+    db.commit()
+
+    counts = db.scalars(
+        select(StudentAnswer).where(StudentAnswer.attempt_id == attempt.id)
+    ).all()
+    return AnswerSaveResponse(
+        saved=True,
+        answered_count=sum(1 for item in counts if item.selected_option_id),
+        flagged_count=sum(1 for item in counts if item.is_flagged),
+        saved_at=utcnow(),
+        seconds_remaining=seconds_remaining(attempt.deadline_at),
+    )
+
+
+@router.post("/{exam_id}/heartbeat", response_model=HeartbeatResponse)
+def heartbeat(
+    exam_id: uuid.UUID,
+    payload: HeartbeatRequest,
+    db: Session = Depends(get_db),
+    student: User = Depends(require_student),
+) -> HeartbeatResponse:
+    attempt = _load_owned_attempt(db, exam_id, student)
+    if attempt.status != AttemptStatus.IN_PROGRESS.value:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Attempt already submitted")
+    if ensure_utc(attempt.deadline_at) <= utcnow():
+        _expire_if_needed(db, attempt, _load_exam(db, exam_id))
+    if payload.current_question_index is not None:
+        attempt.current_question_index = min(
+            payload.current_question_index, max(0, len(attempt.question_order) - 1)
+        )
+    attempt.last_saved_at = utcnow()
+    for session in attempt.sessions:
+        if session.ended_at is None:
+            session.last_seen_at = utcnow()
+    counts = db.scalars(
+        select(StudentAnswer).where(StudentAnswer.attempt_id == attempt.id)
+    ).all()
+    db.commit()
+    return HeartbeatResponse(
+        server_time=utcnow(),
+        seconds_remaining=seconds_remaining(attempt.deadline_at),
+        status=attempt.status,
+        answered_count=sum(1 for item in counts if item.selected_option_id),
+    )
+
+
+@router.post("/{exam_id}/submit", response_model=SubmitResponse)
+def submit_examination(
+    exam_id: uuid.UUID,
+    payload: SubmitRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    student: User = Depends(require_student),
+) -> SubmitResponse:
+    if not payload.confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Submission confirmation is required",
+        )
+    exam = _load_exam(db, exam_id)
+    attempt = _load_owned_attempt(db, exam_id, student, lock=True)
+
+    if attempt.status != AttemptStatus.IN_PROGRESS.value:
+        result = get_result(db, attempt.id)
+        return SubmitResponse(
+            submitted=True,
+            attempt_id=attempt.id,
+            submitted_at=ensure_utc(attempt.submitted_at or utcnow()),
+            already_submitted=True,
+            result_visible=bool(exam.results_released and result),
+            result=build_result_public(db, exam, attempt, result)
+            if result and exam.results_released
+            else None,
+            message="This examination was already submitted.",
+        )
+
+    timed_out = ensure_utc(attempt.deadline_at) <= utcnow()
+    result = mark_attempt(db, attempt, timed_out=timed_out)
+    db.commit()
+
+    return SubmitResponse(
+        submitted=True,
+        attempt_id=attempt.id,
+        submitted_at=ensure_utc(result.submitted_at),
+        already_submitted=False,
+        result_visible=bool(exam.results_released),
+        result=build_result_public(db, exam, attempt, result)
+        if exam.results_released
+        else None,
+        message=(
+            "Examination submitted and marked. Results are available."
+            if exam.results_released
+            else "Examination submitted successfully. Your results will be released by the lecturer."
+        ),
+    )
