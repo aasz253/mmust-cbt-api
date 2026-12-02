@@ -74,10 +74,19 @@ class QuestionCreate(BaseModel):
     explanation: Optional[str] = Field(default=None, max_length=5000)
     difficulty: str = "medium"
     is_active: bool = True
-    options: list[QuestionOptionIn] = Field(min_length=2, max_length=8)
+    question_type: str = "mcq"
+    marks: int = Field(default=1, ge=1, le=100)
+    options: Optional[list[QuestionOptionIn]] = None
 
     @model_validator(mode="after")
-    def exactly_one_correct(self) -> "QuestionCreate":
+    def validate_question(self) -> "QuestionCreate":
+        question_type = (self.question_type or "mcq").strip().lower()
+        if question_type == "open_ended":
+            self.question_type = "open_ended"
+            self.options = self.options or []
+            return self
+        if self.options is None or len(self.options) < 2:
+            raise ValueError("Multiple choice questions require at least two options")
         correct = [option for option in self.options if option.is_correct]
         if len(correct) != 1:
             raise ValueError("Exactly one option must be marked as correct")
@@ -93,11 +102,21 @@ class QuestionUpdate(BaseModel):
     explanation: Optional[str] = Field(default=None, max_length=5000)
     difficulty: Optional[str] = None
     is_active: Optional[bool] = None
-    options: Optional[list[QuestionOptionIn]] = Field(default=None, min_length=2, max_length=8)
+    question_type: Optional[str] = None
+    marks: Optional[int] = Field(default=None, ge=1, le=100)
+    options: Optional[list[QuestionOptionIn]] = None
 
     @model_validator(mode="after")
-    def validate_options(self) -> "QuestionUpdate":
+    def validate_question(self) -> "QuestionUpdate":
+        question_type = (self.question_type or "mcq").strip().lower()
+        if question_type == "open_ended":
+            self.question_type = "open_ended"
+            if self.options is not None and len(self.options) < 1:
+                self.options = []
+            return self
         if self.options is not None:
+            if len(self.options) < 2:
+                raise ValueError("Multiple choice questions require at least two options")
             correct = [option for option in self.options if option.is_correct]
             if len(correct) != 1:
                 raise ValueError("Exactly one option must be marked as correct")
@@ -126,11 +145,33 @@ class QuestionOut(BaseModel):
     explanation: Optional[str]
     difficulty: str
     is_active: bool
-    options: list[QuestionOptionOut]
+    question_type: str = "mcq"
+    marks: int = 1
+    options: list[QuestionOptionOut] = []
 
 
 class QuestionListResponse(BaseModel):
     questions: list[QuestionOut]
+    total: int
+
+
+class CandidateAttemptRow(BaseModel):
+    attempt_id: uuid.UUID
+    registration_number: Optional[str]
+    full_name: Optional[str]
+    status: str
+    started_at: datetime
+    submitted_at: Optional[datetime]
+    score: Optional[int] = None
+    total_marks: Optional[int] = None
+    percentage: Optional[float] = None
+    grade: Optional[str] = None
+    violation_count: int = 0
+
+
+class ExaminationCandidatesResponse(BaseModel):
+    examination: Optional[LecturerExamOut] = None
+    candidates: list[CandidateAttemptRow]
     total: int
 
 

@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -55,6 +56,14 @@ def create_refresh_token(subject: str, role: str) -> str:
         {"sub": subject, "role": role},
         timedelta(days=settings.refresh_token_expire_days),
         "refresh",
+    )
+
+
+def create_attempt_token(attempt_id: uuid.UUID, expires_delta: timedelta) -> str:
+    return _create_token(
+        {"sub": str(attempt_id)},
+        expires_delta,
+        "attempt",
     )
 
 

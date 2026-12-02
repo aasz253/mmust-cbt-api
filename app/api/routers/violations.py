@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_client_ip, get_current_user, require_attempt_token
 from app.core.database import get_db
 from app.core.security import utcnow
 from app.models import (
@@ -35,13 +35,8 @@ def record_violation(
     attempt_id: uuid.UUID,
     payload: ViolationCreate,
     db: Session = Depends(get_db),
-    student: User = Depends(get_current_user),
+    attempt: ExaminationAttempt = Depends(require_attempt_token),
 ) -> ViolationCreateResponse:
-    if student.role != UserRole.STUDENT.value:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Student access required")
-    attempt = _get_attempt(db, attempt_id)
-    if attempt.student_id != student.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     if attempt.status != AttemptStatus.IN_PROGRESS.value:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

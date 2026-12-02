@@ -20,8 +20,8 @@ class ExaminationViolation(UUIDPrimaryKeyMixin, Base):
     examination_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("examinations.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    student_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    student_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
     )
     violation_type: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
     severity: Mapped[str] = mapped_column(String(20), default="low", nullable=False, index=True)

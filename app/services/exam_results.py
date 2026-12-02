@@ -61,9 +61,9 @@ def mark_attempt(
             (option for option in question.options if option.id == answer.selected_option_id), None
         )
         if selected is not None and selected.is_correct:
-            score += exam.marks_per_question
+            score += question.marks
 
-    total_marks = exam.question_count * exam.marks_per_question
+    total_marks = sum(question.marks for question in questions.values()) if questions else 0
     percentage = round((score / total_marks) * 100, 2) if total_marks else 0.0
     grade = grade_for_percentage(percentage, exam.grading_scale)
     passed = percentage >= exam.pass_mark_percentage

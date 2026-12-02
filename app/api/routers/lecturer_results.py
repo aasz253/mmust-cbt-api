@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models import (
     Examination,
     ExaminationAttempt,
+    ExaminationCandidate,
     ExaminationResult,
     ExaminationViolation,
     StudentProfile,
@@ -73,16 +74,22 @@ def _collect_results(
     sort: str = "score_desc",
 ) -> tuple[list[ResultRow], ResultsSummary]:
     query = (
-        select(ExaminationResult, ExaminationAttempt, User, StudentProfile)
+        select(ExaminationResult, ExaminationAttempt, User, StudentProfile, ExaminationCandidate)
         .join(ExaminationAttempt, ExaminationResult.attempt_id == ExaminationAttempt.id)
-        .join(User, ExaminationAttempt.student_id == User.id)
+        .outerjoin(User, ExaminationAttempt.student_id == User.id)
         .outerjoin(StudentProfile, StudentProfile.user_id == User.id)
+        .outerjoin(ExaminationCandidate, ExaminationAttempt.candidate_id == ExaminationCandidate.id)
         .where(ExaminationAttempt.examination_id == exam.id)
     )
     if search:
         term = f"%{search.strip()}%"
         query = query.where(
-            or_(User.full_name.ilike(term), User.registration_number.ilike(term))
+            or_(
+                User.full_name.ilike(term),
+                User.registration_number.ilike(term),
+                ExaminationCandidate.full_name.ilike(term),
+                ExaminationCandidate.registration_number.ilike(term),
+            )
         )
     if programme:
         query = query.where(StudentProfile.programme == programme)
@@ -101,15 +108,18 @@ def _collect_results(
     records = db.execute(query).all()
     counts = _violation_counts(db, exam.id)
     rows: list[ResultRow] = []
-    for index, (result, attempt, student, profile) in enumerate(records, start=1):
+    for index, (result, attempt, student, profile, candidate) in enumerate(records, start=1):
+        owner_name = candidate.full_name if candidate else student.full_name
+        owner_registration = candidate.registration_number if candidate else student.registration_number
+        owner_programme = profile.programme if profile else None
         rows.append(
             ResultRow(
                 no=index,
                 attempt_id=attempt.id,
-                student_id=student.id,
-                student_name=student.full_name,
-                registration_number=student.registration_number,
-                programme=profile.programme if profile else None,
+                student_id=attempt.candidate.id if attempt.candidate else attempt.student_id,
+                student_name=owner_name,
+                registration_number=owner_registration,
+                programme=owner_programme,
                 score=result.score,
                 total_marks=result.total_marks,
                 percentage=result.percentage,

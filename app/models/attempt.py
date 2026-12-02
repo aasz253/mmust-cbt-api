@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Optional
+from typing import Optional
 
 from sqlalchemy import (
     Boolean,
@@ -28,8 +28,8 @@ class ExaminationAttempt(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     examination_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("examinations.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    student_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    student_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
     )
     status: Mapped[str] = mapped_column(String(20), default="in_progress", nullable=False, index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -40,14 +40,17 @@ class ExaminationAttempt(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     question_order: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     option_order: Mapped[dict[str, list[str]]] = mapped_column(JSON, nullable=False)
     current_question_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    candidate_full_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    candidate_registration_number: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("examination_id", "student_id", name="uq_attempt_exam_student"),
+        UniqueConstraint("examination_id", "candidate_registration_number", name="uq_attempt_exam_candidate_reg"),
         Index("ix_attempts_exam_status", "examination_id", "status"),
     )
 
     examination: Mapped["Examination"] = relationship(back_populates="attempts")
-    student: Mapped["User"] = relationship(foreign_keys=[student_id])
+    student: Mapped[Optional["User"]] = relationship(foreign_keys=[student_id])
     answers: Mapped[list["StudentAnswer"]] = relationship(
         back_populates="attempt", cascade="all, delete-orphan"
     )
@@ -84,6 +87,8 @@ class StudentAnswer(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     attempt: Mapped["ExaminationAttempt"] = relationship(back_populates="answers")
     question: Mapped["Question"] = relationship()
     selected_option: Mapped[Optional["QuestionOption"]] = relationship()
+    answer_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    awarded_marks: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
 
 class ExaminationSession(UUIDPrimaryKeyMixin, Base):

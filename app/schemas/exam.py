@@ -58,14 +58,17 @@ class QuestionPublic(BaseModel):
     id: uuid.UUID
     number: int
     topic: str
-    text: str
-    options: list[OptionPublic]
+    question_text: str
+    question_type: str = "mcq"
+    marks: Optional[int] = None
+    options: list[OptionPublic] = []
 
 
 class AnswerState(BaseModel):
     question_id: uuid.UUID
     selected_option_id: Optional[uuid.UUID] = None
     is_flagged: bool = False
+    answer_text: Optional[str] = None
 
 
 class AttemptState(BaseModel):
@@ -82,6 +85,14 @@ class AttemptState(BaseModel):
     total_questions: int
     answered_count: int
     flagged_count: int
+    token: Optional[str] = None
+    candidate_full_name: Optional[str] = None
+    candidate_registration_number: Optional[str] = None
+
+
+class CandidateStartRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=255)
+    registration_number: str = Field(min_length=3, max_length=50)
 
 
 class AnswerSaveRequest(BaseModel):
@@ -89,6 +100,7 @@ class AnswerSaveRequest(BaseModel):
     selected_option_id: Optional[uuid.UUID] = None
     is_flagged: Optional[bool] = None
     current_question_index: Optional[int] = Field(default=None, ge=0)
+    answer_text: Optional[str] = Field(default=None, max_length=5000)
 
 
 class AnswerSaveResponse(BaseModel):
@@ -140,6 +152,25 @@ class SubmitResponse(BaseModel):
     result_visible: bool
     result: Optional[ResultPublic] = None
     message: str
+
+
+class AnswerEvaluation(BaseModel):
+    question_id: uuid.UUID
+    awarded_marks: int = Field(ge=0, le=100)
+
+
+class AttemptEvaluationRequest(BaseModel):
+    evaluations: list[AnswerEvaluation] = Field(min_length=1, max_length=300)
+
+
+class AttemptEvaluationResponse(BaseModel):
+    attempt_id: uuid.UUID
+    score: int
+    total_marks: int
+    percentage: float
+    grade: str
+    passed: bool
+    awarded_marks: dict[str, int] = {}
 
 
 ViolationTypeLiteral = Literal[

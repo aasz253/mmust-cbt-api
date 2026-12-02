@@ -74,6 +74,11 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
+    if user.role != UserRole.LECTURER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only lecturer accounts may sign in to this platform.",
+        )
 
     user.last_login_at = utcnow()
     response = _token_response(user)

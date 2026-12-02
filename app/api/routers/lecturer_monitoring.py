@@ -15,6 +15,7 @@ from app.models import (
     AttemptStatus,
     Examination,
     ExaminationAttempt,
+    ExaminationCandidate,
     ExaminationViolation,
     Question,
     StudentAnswer,
@@ -76,10 +77,11 @@ def list_attempts(
         return AttemptListResponse(attempts=[], total=0, examination=None)
     query = (
         select(ExaminationAttempt)
-        .join(User, ExaminationAttempt.student_id == User.id)
+        .join(ExaminationAttempt.examination)
         .where(ExaminationAttempt.examination_id == exam.id)
         .options(
             selectinload(ExaminationAttempt.student).selectinload(User.student_profile),
+            selectinload(ExaminationAttempt.candidate),
             selectinload(ExaminationAttempt.result),
         )
     )
@@ -88,7 +90,12 @@ def list_attempts(
     if search:
         term = f"%{search.strip()}%"
         query = query.where(
-            or_(User.full_name.ilike(term), User.registration_number.ilike(term))
+            or_(
+                User.full_name.ilike(term),
+                User.registration_number.ilike(term),
+                ExaminationCandidate.full_name.ilike(term),
+                ExaminationCandidate.registration_number.ilike(term),
+            )
         )
     attempts = db.scalars(
         query.order_by(

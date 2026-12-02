@@ -77,6 +77,8 @@ class Question(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     explanation: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     difficulty: Mapped[str] = mapped_column(String(20), default="medium", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    question_type: Mapped[str] = mapped_column(String(20), default="mcq", nullable=False)
+    marks: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
     course: Mapped["Course"] = relationship(back_populates="questions")
     options: Mapped[list["QuestionOption"]] = relationship(

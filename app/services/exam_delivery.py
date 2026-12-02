@@ -45,14 +45,17 @@ def create_attempt(
     db: Session,
     *,
     examination: Examination,
-    student: User,
+    student: Optional[User],
     request_user_agent: Optional[str],
     ip_address: Optional[str],
+    candidate_full_name: Optional[str] = None,
+    candidate_registration_number: Optional[str] = None,
 ) -> ExaminationAttempt:
     questions = db.scalars(
         select(Question)
         .where(
             Question.course_id == examination.course_id,
+            Question.created_by == examination.created_by,
             Question.is_active.is_(True),
         )
         .options(selectinload(Question.options))
@@ -79,13 +82,15 @@ def create_attempt(
     }
     attempt = ExaminationAttempt(
         examination_id=examination.id,
-        student_id=student.id,
+        student_id=student.id if student is not None else None,
         status=AttemptStatus.IN_PROGRESS.value,
         started_at=now,
         deadline_at=deadline_at,
         question_order=[str(question.id) for question in selected],
         option_order=option_order,
         current_question_index=0,
+        candidate_full_name=candidate_full_name,
+        candidate_registration_number=candidate_registration_number,
     )
     db.add(attempt)
     db.flush()
@@ -104,12 +109,17 @@ def create_attempt(
     return attempt
 
 
-def build_attempt_state(db: Session, attempt: ExaminationAttempt) -> AttemptState:
-    attempt = db.scalar(
-        select(ExaminationAttempt)
-        .where(ExaminationAttempt.id == attempt.id)
-        .options(selectinload(ExaminationAttempt.answers))
-    ) or attempt
+def build_attempt_state(
+    db: Session, attempt: ExaminationAttempt, token: Optional[str] = None
+) -> AttemptState:
+    attempt = (
+        db.scalar(
+            select(ExaminationAttempt)
+            .where(ExaminationAttempt.id == attempt.id)
+            .options(selectinload(ExaminationAttempt.answers), selectinload(ExaminationAttempt.candidate))
+        )
+        or attempt
+    )
     question_ids = [uuid.UUID(question_id) for question_id in attempt.question_order]
     questions = {
         question.id: question
@@ -149,7 +159,9 @@ def build_attempt_state(db: Session, attempt: ExaminationAttempt) -> AttemptStat
                 id=question.id,
                 number=index,
                 topic=question.topic,
-                text=question.question_text,
+                question_text=question.question_text,
+                question_type=question.question_type,
+                marks=question.marks,
                 options=displayed_options,
             )
         )
@@ -183,6 +195,9 @@ def build_attempt_state(db: Session, attempt: ExaminationAttempt) -> AttemptStat
         total_questions=len(public_questions),
         answered_count=answered_count,
         flagged_count=flagged_count,
+        token=token,
+        candidate_full_name=attempt.candidate.full_name if attempt.candidate else None,
+        candidate_registration_number=attempt.candidate.registration_number if attempt.candidate else None,
     )
 
 
