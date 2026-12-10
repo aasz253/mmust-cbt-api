@@ -15,6 +15,7 @@ from app.models.enums import (
     ViolationType,
 )
 from app.models.exam import Examination, Question, QuestionOption
+from app.models.exam_candidate import ExaminationCandidate
 from app.models.monitoring import ExaminationViolation
 from app.models.user import LecturerProfile, RefreshToken, StudentProfile, User
 
@@ -24,6 +25,7 @@ __all__ = [
     "Course",
     "Examination",
     "ExaminationAttempt",
+    "ExaminationCandidate",
     "ExaminationResult",
     "ExaminationSession",
     "ExaminationStatus",

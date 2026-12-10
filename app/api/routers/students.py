@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -105,6 +105,50 @@ def student_examinations(
     ).all()
     items = [
         build_exam_summary(exam, attempts.get(exam.id))
+        for exam in examinations
+    ]
+    return StudentExaminationsResponse(examinations=items, total=len(items))
+
+
+@router.get("/examinations/by-course/{course_code}", response_model=StudentExaminationsResponse)
+def student_examinations_by_course(
+    course_code: str,
+    db: Session = Depends(get_db), student: User = Depends(require_student)
+) -> StudentExaminationsResponse:
+    finalize_expired_attempts(db)
+    # Find course ID by code
+    from app.models import Course
+    course = db.scalar(select(Course).where(Course.code == course_code))
+    if course is None:
+        return StudentExaminationsResponse(examinations=[], total=0)
+    
+    examinations = db.scalars(
+        select(Examination)
+        .where(
+            Examination.course_id == course.id,
+            Examination.status.in_(["published", "closed"]),
+        )
+        .options(
+            selectinload(Examination.course),
+            selectinload(Examination.creator).selectinload(User.lecturer_profile),
+        )
+        .order_by(Examination.starts_at.desc())
+    ).all()
+    # Get student's attempts for these exams
+    attempts_dict = {}
+    if student.id:
+        attempts = db.scalars(
+            select(ExaminationAttempt)
+            .where(ExaminationAttempt.student_id == student.id)
+            .options(selectinload(ExaminationAttempt.result))
+        ).all()
+        attempts_dict = {
+            attempt.examination_id: attempt
+            for attempt in attempts
+        }
+    
+    items = [
+        build_exam_summary(exam, attempts_dict.get(exam.id))
         for exam in examinations
     ]
     return StudentExaminationsResponse(examinations=items, total=len(items))

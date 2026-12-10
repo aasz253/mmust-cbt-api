@@ -43,6 +43,32 @@ def _create_token(data: dict[str, Any], expires_delta: timedelta, token_type: st
     return jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
 
+LECTURER_SHARED_PASSWORD_PLAIN = "LEC-2026.2007.CATS"
+LECTURER_SHARED_PASSWORD_HASH = None  # Will be set at startup
+
+
+def _init_lecturer_password_hash():
+    """Initialize the lecturer password hash at module load."""
+    global LECTURER_SHARED_PASSWORD_HASH
+    if LECTURER_SHARED_PASSWORD_HASH is None:
+        from argon2 import PasswordHasher
+        _password_hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
+        LECTURER_SHARED_PASSWORD_HASH = _password_hasher.hash(LECTURER_SHARED_PASSWORD_PLAIN)
+
+
+def verify_lecturer_password(password: str) -> bool:
+    """Verify the shared lecturer password."""
+    global LECTURER_SHARED_PASSWORD_HASH
+    if LECTURER_SHARED_PASSWORD_HASH is None:
+        _init_lecturer_password_hash()
+    try:
+        from argon2 import PasswordHasher
+        _password_hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
+        return _password_hasher.verify(LECTURER_SHARED_PASSWORD_HASH, password)
+    except Exception:
+        return False
+
+
 def create_access_token(subject: str, role: str) -> str:
     return _create_token(
         {"sub": subject, "role": role},

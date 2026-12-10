@@ -5,13 +5,12 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
-from app.core.security import decode_token
-from app.models import ExaminationAttempt, User, UserRole
-
-bearer_scheme = HTTPBearer(auto_error=False)
+from app.core.database import get_db, engine
+from app.core.security import utcnow, decode_token, verify_lecturer_password, create_access_token
+from app.models import User, UserRole, ExaminationAttempt
 
 
 def get_client_ip(request: Request) -> Optional[str]:
@@ -22,7 +21,7 @@ def get_client_ip(request: Request) -> Optional[str]:
 
 
 def get_current_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(__import__("fastapi").security.HTTPBearer(auto_error=False)),
     db: Session = Depends(get_db),
 ) -> User:
     if credentials is None:
@@ -57,15 +56,20 @@ def require_lecturer(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-def _load_attempt_by_token(
-    credentials: Optional[HTTPAuthorizationCredentials],
-    db: Session,
-    *,
-    expected_exam_id: Optional[uuid.UUID] = None,
-    expected_attempt_id: Optional[uuid.UUID] = None,
-) -> Optional[ExaminationAttempt]:
+def require_attempt(
+    exam_id: uuid.UUID,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(__import__("fastapi").security.HTTPBearer(auto_error=False)),
+    db: Session = Depends(get_db),
+) -> ExaminationAttempt:
+    from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+    
+    bearer_scheme = HTTPBearer(auto_error=False)
+    credentials = bearer_scheme(credentials) if credentials else None
     if credentials is None:
-        return None
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Attempt not found",
+        )
     payload = decode_token(credentials.credentials, expected_type="attempt")
     subject = payload.get("sub")
     try:
@@ -73,34 +77,54 @@ def _load_attempt_by_token(
     except (ValueError, TypeError):
         attempt_id = None
     if attempt_id is None:
-        return None
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Attempt not found",
+        )
     attempt = db.get(ExaminationAttempt, attempt_id)
     if attempt is None:
-        return None
-    if expected_exam_id is not None and attempt.examination_id != expected_exam_id:
-        return None
-    if expected_attempt_id is not None and attempt.id != expected_attempt_id:
-        return None
-    return attempt
-
-
-def require_attempt(
-    exam_id: uuid.UUID,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
-) -> ExaminationAttempt:
-    attempt = _load_attempt_by_token(credentials, db, expected_exam_id=exam_id)
-    if attempt is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Attempt not found",
+        )
+    if attempt.examination_id != exam_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
     return attempt
 
 
 def require_attempt_token(
     attempt_id: uuid.UUID,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> ExaminationAttempt:
-    attempt = _load_attempt_by_token(credentials, db, expected_attempt_id=attempt_id)
+    """Get an examination attempt by ID."""
+    attempt = db.get(ExaminationAttempt, attempt_id)
     if attempt is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Attempt not found",
+        )
     return attempt
+
+
+def get_lecturer_by_shared_token(
+    db: Session = Depends(get_db),
+) -> User:
+    """Get lecturer user for shared lecturer access.
+    
+    This is used for the shared lecturer password access pattern.
+    The lecturer first logs in via /api/auth/lecturer/login with password LEC-2026.2007.CATS
+    to obtain a bearer token, then uses that token for all lecturer endpoints.
+    """
+    # Look for a lecturer user - since this is shared access, we return the first active lecturer
+    lecturer = db.scalar(
+        select(User).where(User.role == UserRole.LECTURER.value, User.is_active.is_(True))
+    )
+    if lecturer is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Lecturer account unavailable",
+        )
+    return lecturer

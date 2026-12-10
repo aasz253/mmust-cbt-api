@@ -33,6 +33,8 @@ logger = logging.getLogger("mmust-cbt")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("MMUST CBT API starting (environment=%s)", settings.environment)
+    from app.core.security import _init_lecturer_password_hash
+    _init_lecturer_password_hash()
     if settings.is_production:
         if len(settings.secret_key) < 32 or settings.secret_key.startswith("dev-"):
             raise RuntimeError("SECRET_KEY must be a long random value in production")

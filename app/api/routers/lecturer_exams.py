@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -31,6 +31,7 @@ from app.services.exam_results import finalize_expired_attempts, mark_attempt
 from app.services.grading import grade_for_percentage, normalize_scale
 from app.services.lecturer_views import available_question_count, exam_to_out
 from app.services.settings import get_examination_defaults
+from app.services.export_submissions import export_exam_submissions_as_doc, generate_submission_download_response
 from app.utils.time import ensure_utc
 
 router = APIRouter(prefix="/lecturer/examinations", tags=["Examination management"])
@@ -327,6 +328,27 @@ def release_results(
     )
 
 
+@router.get("/{exam_id}/submissions/export")
+def export_submissions(
+    exam_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> Response:
+    """Download all examination submissions as a document file."""
+    finalize_expired_attempts(db)
+    exam = _load_exam(db, exam_id)
+    doc_bytes = export_exam_submissions_as_doc(db, exam_id)
+    from fastapi.responses import Response as FastAPIResponse
+    return FastAPIResponse(
+        content=doc_bytes,
+        media_type="application/msword",
+        headers={
+            "Content-Disposition": f'attachment; filename="exam_submissions_{exam.id}.doc"'
+        },
+    )
+
+
 @router.delete("/{exam_id}")
 def delete_examination(
     exam_id: uuid.UUID,
@@ -351,3 +373,6 @@ def delete_examination(
     )
     db.commit()
     return {"message": "Examination deleted"}
+
+
+from fastapi.responses import FileResponse, Response
