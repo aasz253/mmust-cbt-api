@@ -56,6 +56,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.method == "OPTIONS":
             return await call_next(request)
         path = request.url.path
+        if path in ("/api/health", "/"):
+            return await call_next(request)
         is_login = path.endswith("/auth/login") or path.endswith("/auth/lecturer/login")
         is_candidate = "/candidate" in path
         if is_login:
