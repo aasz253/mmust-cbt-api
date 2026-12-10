@@ -43,17 +43,23 @@ def _create_token(data: dict[str, Any], expires_delta: timedelta, token_type: st
     return jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
 
-LECTURER_SHARED_PASSWORD_PLAIN = "LEC-2026.2007.CATS"
+# Only an argon2 hash of the shared lecturer access code is stored in this
+# repository — never the plaintext code. Rotate the code by setting the
+# LECTURER_SHARED_PASSWORD_HASH environment variable (argon2 hash) on the
+# server, or replacing the default hash below with a newly generated one.
+_DEFAULT_LECTURER_CODE_HASH = (
+    "$argon2id$v=19$m=19456,t=2,p=1$IenIjO3mWBOPErk4KFSQjQ$5mPXGd63ylVSXGahMuURo52aX766FXRc3UyPtileqsY"
+)
 LECTURER_SHARED_PASSWORD_HASH = None  # Will be set at startup
 
 
 def _init_lecturer_password_hash():
-    """Initialize the lecturer password hash at module load."""
+    """Initialize the lecturer access-code hash (env override or baked default)."""
     global LECTURER_SHARED_PASSWORD_HASH
     if LECTURER_SHARED_PASSWORD_HASH is None:
-        from argon2 import PasswordHasher
-        _password_hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
-        LECTURER_SHARED_PASSWORD_HASH = _password_hasher.hash(LECTURER_SHARED_PASSWORD_PLAIN)
+        LECTURER_SHARED_PASSWORD_HASH = (
+            settings.lecturer_shared_password_hash or _DEFAULT_LECTURER_CODE_HASH
+        )
 
 
 def verify_lecturer_password(password: str) -> bool:

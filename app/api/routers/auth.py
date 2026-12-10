@@ -164,7 +164,7 @@ def me(user: User = Depends(get_current_user)) -> UserMe:
 
 @router.post("/lecturer/login", response_model=LoginResponse)
 def lecturer_shared_login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> LoginResponse:
-    """Shared lecturer password login (LEC-2026.2007.CATS), verified server-side.
+    """Shared lecturer access-code login, verified server-side against its argon2 hash.
 
     Issues normal lecturer tokens for the configured lecturer account so all
     require_lecturer endpoints work. The <identifier> field is ignored here.

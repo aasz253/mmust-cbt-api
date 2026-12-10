@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import List
+from typing import List, Optional
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     environment: str = "development"
 
     # Seed defaults are placeholders. Set real values in the environment.
+    # Argon2 hash of the shared lecturer access code. When set, it overrides
+    # the baked-in default hash in app.core.security.
+    lecturer_shared_password_hash: Optional[str] = None
     seed_lecturer_email: str = "awaliaro@mmust.ac.ke"
     seed_lecturer_password: str = "change-me-lecturer-password"
     seed_student_password: str = "change-me-student-password"
