@@ -16,6 +16,7 @@ from app.api.routers import (
     lecturer_questions,
     lecturer_results,
     lecturer_settings,
+    monitor_ws,
     students,
     violations,
 )
@@ -112,5 +113,6 @@ for api_router in [
     lecturer_exams.router,
     lecturer_results.router,
     lecturer_settings.router,
+    monitor_ws.router,
 ]:
     app.include_router(api_router, prefix="/api")
