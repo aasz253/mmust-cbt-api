@@ -17,7 +17,7 @@ from app.models import Course, Examination, Question, QuestionOption, User
 from app.services.grading import DEFAULT_GRADING_SCALE
 
 BCS_COURSES = [
-    ("BCS 311", "BCS 311 - Computer Architecture", "Computer Architecture course unit."),
+    ("BCS 311", "BCS 311 - Software Engineering", "Software Engineering course unit."),
     ("BCS 315", "BCS 315 - Automata Theory", "Automata Theory course unit."),
     ("BCS 215", "BCS 215 - Systems Analysis & Design", "Systems Analysis and Design course unit."),
 ]
@@ -25,36 +25,36 @@ BCS_COURSES = [
 # Each list MUST contain exactly 30 items.
 BCS_QUESTIONS: dict[str, list[tuple]] = {
     "BCS 311": [
-        ("Digital Logic", "What is the primary function of an AND gate?", "Output is 1 if all inputs are 1", ["Output is 1 if any input is 1", "Output is 0 if all inputs are 1", "Output toggles with input"], "easy"),
-        ("Boolean Algebra", "Which law states that A + A'B = A + B?", "Absorption law", ["Distributive law", "Commutative law", "Associative law"], "medium"),
-        ("Flip-Flops", "What is the characteristic of a JK flip-flop when both J and K are 1?", "Toggle", ["No change", "Set", "Reset"], "medium"),
-        ("Combinational Circuits", "A full adder has how many inputs?", "3 inputs", ["2 inputs", "4 inputs", "1 input"], "easy"),
-        ("Sequential Circuits", "A T flip-flop toggles its output when the T input is", "1", ["0", "invalid", "don't care"], "medium"),
-        ("Memory Organization", "In a hierarchical memory system, which is fastest?", "Registers", ["Cache", "Main memory", "Secondary storage"], "easy"),
-        ("Processor Design", "The program counter (PC) stores the address of the", "Next instruction to be executed", ["Current instruction being executed", "Last executed instruction", "Interrupt service routine"], "easy"),
-        ("Instruction Set", "RISC architecture is characterized by", "Few, simple instructions", ["Many, complex instructions", "Variable-length instructions", "Microcoded control"], "medium"),
-        ("Pipelining", "Data hazards in pipelining occur when", "Instructions depend on results of previous instructions", ["Branch instructions are taken", "Cache misses occur", "Interrupts happen"], "medium"),
-        ("Cache Memory", "Which cache mapping places a memory block in exactly one cache line?", "Direct-mapped", ["Set-associative", "Fully associative", "Associative-mapped"], "medium"),
-        ("Number Systems", "What is the decimal value of binary 101101?", "45", ["53", "37", "41"], "medium"),
-        ("Digital Logic", "Which logic gate produces logic 1 output only when its two inputs are different?", "XOR gate", ["AND gate", "OR gate", "NAND gate"], "easy"),
-        ("Combinational Circuits", "A half adder produces which two outputs?", "Sum and carry", ["Product and quotient", "Difference and borrow", "Total and average"], "easy"),
-        ("Sequential Circuits", "Which device stores binary information in a sequential digital circuit?", "Flip-flop", ["Multiplexer", "Encoder", "Comparator"], "easy"),
-        ("Flip-Flops", "An SR latch is in the invalid (forbidden) state when", "S = 1 and R = 1 simultaneously", ["S = 0 and R = 0", "S = 1 and R = 0", "S = 0 and R = 1"], "medium"),
-        ("Cache Memory", "What is the main purpose of a cache memory?", "To reduce the average memory access time", ["To increase secondary storage capacity", "To encrypt data at rest", "To store programs permanently"], "easy"),
-        ("Cache Memory", "In a direct-mapped cache address format (tag, index, offset), the offset bits are determined by the", "Block (line) size", ["Number of cache blocks", "Tag size", "Main memory size"], "medium"),
-        ("Instruction Set", "Which addressing mode accesses the operand held in a processor register?", "Register addressing", ["Immediate addressing", "Indirect addressing", "Direct addressing"], "easy"),
-        ("Processor Design", "What are the three basic phases of the instruction cycle?", "Fetch, decode and execute", ["Compile, link and load", "Store, sort and print", "Read, write and delete"], "medium"),
-        ("Pipelining", "Which pipeline hazard is mainly caused by conditional branch instructions?", "Control hazard", ["Data hazard", "Structural hazard", "Interrupt hazard"], "medium"),
-        ("Instruction Set", "CISC architecture is characterised by", "Complex, variable-length instructions", ["Only load and store instructions", "Fixed-length instructions only", "A very small instruction set"], "easy"),
-        ("Processor Design", "During a memory read operation, the Memory Address Register (MAR) contains", "The address of the memory location to be read", ["The data read from memory", "The next instruction address", "The accumulator value"], "medium"),
-        ("Counters", "How many flip-flops are needed to build a modulo-16 counter?", "4 flip-flops", ["8 flip-flops", "16 flip-flops", "2 flip-flops"], "easy"),
-        ("Digital Logic", "A seven-segment LED display is normally driven by a", "BCD-to-seven-segment decoder", ["Analog-to-digital converter", "Digital-to-analog converter", "Multiplexer"], "medium"),
-        ("Boolean Algebra", "Which sum-of-products expression represents the XOR function?", "A'B + AB'", ["AB + A'B'", "A + B", "A.B"], "hard"),
-        ("Memory Organization", "DRAM loses its stored data", "When power is removed unless it is refreshed", ["When the computer is shut down gracefully only", "After one read operation", "When the cache is full"], "easy"),
-        ("Memory Organization", "SRAM differs from DRAM mainly because SRAM stores bits using", "Transistor flip-flops that do not need refresh", ["Capacitors that must be refreshed", "Magnetic cores", "Punched cards"], "medium"),
-        ("Buses", "Which system bus carries the actual data between the CPU and memory?", "Data bus", ["Address bus", "Control bus", "Expansion bus"], "easy"),
-        ("Performance", "Amdahl's law states that overall speedup is limited by", "The portion of the program that cannot be parallelised", ["The size of the cache", "The clock frequency", "The number of disk drives"], "hard"),
-        ("Interrupts", "When an interrupt occurs, the CPU first", "Saves the current context and jumps to the interrupt service routine", ["Shuts down permanently", "Restarts the computer", "Clears the program from memory"], "medium"),
+        ("Software engineering fundamentals", "Which statement best defines software engineering?", "A systematic, disciplined and quantifiable approach to software development and maintenance", ["Writing code with no planning or documentation", "Installing and repairing computer hardware", "Using only the newest programming language for every project"], "easy"),
+        ("Requirements engineering", "Which technique is most appropriate for eliciting detailed requirements from stakeholders?", "Structured interviews and workshops", ["Deleting unclear requirements", "Writing code before meeting users", "Ignoring user feedback"], "easy"),
+        ("Requirements engineering", "Which of the following is a functional requirement for a library system?", "The system shall allow a librarian to register a new member.", ["The system shall respond within two seconds.", "The system shall be available 99.9% of the time.", "The system shall use TLS 1.3 for all connections."], "easy"),
+        ("Requirements engineering", "A requirement stating that the system must support 500 concurrent users is:", "A non-functional requirement", ["A functional requirement", "A business constraint", "A user story"], "easy"),
+        ("Software process models", "Which sequence matches the classic Waterfall model?", "Requirements, design, implementation, testing, deployment", ["Testing, design, requirements, implementation, deployment", "Implementation, requirements, testing, design, deployment", "Design, deployment, requirements, implementation, testing"], "easy"),
+        ("Software process models", "What is a key characteristic of an incremental development model?", "The system is delivered in usable increments", ["The entire product must be completed before any delivery", "Requirements are frozen permanently at the start", "Testing happens only after all increments are finished"], "medium"),
+        ("Agile methods", "Which is a Scrum artifact?", "Product backlog", ["Class diagram", "Gantt chart", "Data-flow diagram"], "easy"),
+        ("Agile methods", "A typical Scrum sprint lasts:", "Two to four weeks", ["Six to twelve months", "Exactly one day", "One academic year"], "easy"),
+        ("Agile methods", "Which value is emphasised by the Agile Manifesto?", "Working software over comprehensive documentation", ["Comprehensive documentation over working software", "Contract negotiation over customer collaboration", "Following a plan over responding to change"], "medium"),
+        ("Requirements modelling", "In a use-case diagram, an actor represents:", "An external person or system that interacts with the system", ["A database table", "A method inside a class", "A line of source code"], "easy"),
+        ("UML and design", "Which UML relationship represents inheritance between classes?", "Generalization", ["Association", "Dependency", "Aggregation"], "medium"),
+        ("Software design", "Coupling measures:", "The degree of interdependence between modules", ["How closely related the responsibilities inside one module are", "The number of users in a system", "The speed of a database query"], "medium"),
+        ("Software design", "Cohesion is best described as:", "How strongly related and focused the responsibilities within a module are", ["The number of connections between separate systems", "The amount of network traffic generated", "The process of deploying a release"], "medium"),
+        ("SOLID principles", "The Single Responsibility Principle states that a class should:", "Have one reason to change", ["Have only one method", "Be used by only one actor at runtime", "Contain only static methods"], "medium"),
+        ("Design patterns", "Which design pattern ensures that a class has only one instance and provides a global access point?", "Singleton", ["Observer", "Adapter", "Strategy"], "medium"),
+        ("Configuration management", "What is the primary purpose of version control?", "Track changes and support collaboration on source files", ["Compile source code automatically", "Replace all software testing", "Design the user interface"], "easy"),
+        ("Software testing", "Unit testing focuses on:", "Individual components or functions in isolation", ["The complete deployed system", "Only the user interface", "Customer acceptance criteria"], "easy"),
+        ("Software testing", "Black-box testing is based on:", "Inputs, outputs and specified behaviour without internal implementation knowledge", ["Reading every line of source code", "The internal database schema", "The compiler's optimisation settings"], "medium"),
+        ("Software testing", "Why is regression testing performed after a change?", "To ensure existing functionality has not been broken", ["To measure developer productivity", "To design new features", "To replace acceptance testing"], "easy"),
+        ("Software testing", "Acceptance testing is primarily intended to:", "Confirm that the system meets agreed user and business requirements", ["Test individual private methods", "Check source-code formatting", "Measure CPU temperature"], "medium"),
+        ("DevOps and delivery", "Continuous integration means:", "Frequently integrating changes and running automated builds and tests", ["Deploying every change directly to production without tests", "Writing all code in one large commit", "Using only one developer on a project"], "medium"),
+        ("Software quality", "Technical debt refers to:", "Short-term compromises that make future maintenance harder", ["Money owed for software licences", "The number of unresolved bug reports", "A loan taken to buy servers"], "medium"),
+        ("Project management", "Risk management involves:", "Identifying, assessing and mitigating risks", ["Ignoring all uncertain events", "Only purchasing insurance", "Assigning blame after a failure"], "easy"),
+        ("Project management", "A Gantt chart is mainly used to show:", "Project tasks and their schedule over time", ["Class inheritance relationships", "Database normal forms", "Network packet headers"], "easy"),
+        ("Project management", "COCOMO is a model used for:", "Estimating software development effort and cost", ["Testing database transactions", "Drawing state diagrams", "Compressing source code"], "medium"),
+        ("Software maintenance", "Maintainability is the ease with which software can be:", "Understood, corrected and modified", ["Sold to a new customer", "Executed on any hardware without changes", "Converted into a paper document"], "medium"),
+        ("Verification and validation", "Which statement correctly distinguishes verification from validation?", "Verification asks whether we built the product right; validation asks whether we built the right product", ["Verification checks the product against user needs; validation checks code style", "Verification is performed only by customers; validation only by developers", "Verification and validation are identical activities"], "hard"),
+        ("Software design", "Refactoring is the process of:", "Improving internal code structure without changing external behaviour", ["Adding as many features as possible before release", "Rewriting the user manual", "Replacing all tests with manual checks"], "medium"),
+        ("Configuration management", "Software configuration management is concerned with:", "Identifying, controlling and tracking changes to software items", ["Designing the company logo", "Only installing operating systems", "Recruiting new developers"], "medium"),
+        ("Software process improvement", "What is the main purpose of a post-implementation review?", "To capture lessons learned and improve future projects", ["To punish team members for mistakes", "To add new requirements after deployment", "To remove all project documentation"], "easy"),
     ],
     "BCS 315": [
         ("Finite Automata", "A DFA is defined by a 5-tuple (Q, d, q0, F, Sigma). What does q0 represent?", "Start state", ["Set of final states", "Set of all states", "Input alphabet"], "easy"),
@@ -206,6 +206,7 @@ def ensure_bcs(db: Session, lecturer: User) -> dict[str, int]:
             db.add(exam)
             db.flush()
         else:
+            exam.title = f"{code} {title.split(' - ', 1)[-1]} CAT"
             exam.question_count = 30
             exam.marks_per_question = 1
             exam.duration_minutes = 50
