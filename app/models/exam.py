@@ -61,6 +61,9 @@ class Examination(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     attempts: Mapped[list["ExaminationAttempt"]] = relationship(
         back_populates="examination", cascade="all, delete-orphan"
     )
+    candidate_pins: Mapped[list["CandidatePin"]] = relationship(
+        back_populates="examination", cascade="all, delete-orphan"
+    )
 
 
 class Question(UUIDPrimaryKeyMixin, TimestampMixin, Base):

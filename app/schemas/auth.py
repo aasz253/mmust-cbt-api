@@ -18,7 +18,9 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=20)
+    # Optional: the refresh token is normally carried by the httpOnly
+    # mmust_refresh_token cookie; the body field remains for migration.
+    refresh_token: Optional[str] = Field(default=None, min_length=20)
 
 
 class TokenPair(BaseModel):

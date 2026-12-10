@@ -5,6 +5,7 @@ from app.models.attempt import (
     ExaminationSession,
     StudentAnswer,
 )
+from app.models.candidate_pin import CandidatePin
 from app.models.course import Course
 from app.models.enums import (
     AttemptStatus,
@@ -21,6 +22,7 @@ from app.models.user import LecturerProfile, RefreshToken, StudentProfile, User
 __all__ = [
     "AuditLog",
     "AttemptStatus",
+    "CandidatePin",
     "Course",
     "Examination",
     "ExaminationAttempt",

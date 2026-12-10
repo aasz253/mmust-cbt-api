@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import require_lecturer
@@ -15,6 +15,8 @@ from app.models import (
     AttemptStatus,
     Examination,
     ExaminationAttempt,
+    ExaminationResult,
+    ExaminationSession,
     ExaminationViolation,
     Question,
     StudentAnswer,
@@ -106,6 +108,89 @@ def list_attempts(
     return AttemptListResponse(
         attempts=rows, total=len(rows), examination=exam_to_out(db, exam)
     )
+
+
+@router.delete("/attempts/{attempt_id}")
+def delete_attempt(
+    attempt_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    """Permanently delete one saved candidate submission (attempt + answers,
+    result, sessions and violations). Used by lecturers to remove test or
+    erroneous submissions. This cannot be undone."""
+    attempt = db.get(ExaminationAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+    exam_id, candidate_reg, candidate_name = _purge_attempt(db, attempt)
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="ATTEMPT_DELETED",
+        entity_type="examination",
+        entity_id=str(exam_id),
+        details={
+            "attempt_id": str(attempt_id),
+            "candidate_registration_number": candidate_reg,
+            "candidate_full_name": candidate_name,
+        },
+        request=request,
+    )
+    db.commit()
+    return {"deleted": True, "attempt_id": str(attempt_id)}
+
+
+def _purge_attempt(db: Session, attempt: ExaminationAttempt) -> tuple[uuid.UUID, str | None, str | None]:
+    exam_id = attempt.examination_id
+    candidate_reg = attempt.candidate_registration_number
+    candidate_name = attempt.candidate_full_name
+    db.execute(delete(StudentAnswer).where(StudentAnswer.attempt_id == attempt.id))
+    db.execute(delete(ExaminationResult).where(ExaminationResult.attempt_id == attempt.id))
+    db.execute(delete(ExaminationSession).where(ExaminationSession.attempt_id == attempt.id))
+    db.execute(delete(ExaminationViolation).where(ExaminationViolation.attempt_id == attempt.id))
+    db.delete(attempt)
+    db.flush()
+    return exam_id, candidate_reg, candidate_name
+
+
+@router.post("/attempts/{attempt_id}/allow-reattempt")
+def allow_reattempt(
+    attempt_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    """Allow a candidate one fresh attempt by deleting their saved submission.
+
+    Each registration number may attempt an examination only once (the
+    server refuses a second start with 409). The lecturer/admin explicitly
+    allows a re-attempt here: the saved submission is permanently removed
+    (audited) and the candidate may then start again — subject to exam PIN
+    and window checks on the candidate start endpoint."""
+    attempt = db.get(ExaminationAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+    exam_id, candidate_reg, candidate_name = _purge_attempt(db, attempt)
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="ATTEMPT_REATTEMPT_ALLOWED",
+        entity_type="examination",
+        entity_id=str(exam_id),
+        details={
+            "attempt_id": str(attempt_id),
+            "candidate_registration_number": candidate_reg,
+            "candidate_full_name": candidate_name,
+        },
+        request=request,
+    )
+    db.commit()
+    return {
+        "allowed": True,
+        "deleted_attempt_id": str(attempt_id),
+        "registration_number": candidate_reg,
+    }
 
 
 @router.get("/attempts/{attempt_id}", response_model=AttemptDetail)

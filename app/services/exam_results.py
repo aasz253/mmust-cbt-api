@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -12,6 +12,7 @@ from app.models import (
     Examination,
     ExaminationAttempt,
     ExaminationResult,
+    ExaminationViolation,
     Question,
     StudentAnswer,
 )
@@ -99,6 +100,35 @@ def mark_attempt(
     for session in attempt.sessions:
         if session.ended_at is None:
             session.ended_at = now
+
+    # Detection for direct-API attempts that never ran the exam page: the
+    # web UI heartbeats every 20s (updating session.last_seen_at). A long
+    # attempt whose session was never heartbeated is flagged for review.
+    if (now - started_at).total_seconds() > 90 and attempt.sessions:
+        heartbeated = any(
+            ensure_utc(session.last_seen_at)
+            > ensure_utc(session.created_at) + timedelta(seconds=5)
+            for session in attempt.sessions
+        )
+        if not heartbeated:
+            db.add(
+                ExaminationViolation(
+                    attempt_id=attempt.id,
+                    examination_id=attempt.examination_id,
+                    student_id=attempt.student_id,
+                    violation_type="SUSPICIOUS_ACTIVITY",
+                    severity="medium",
+                    occurred_at=now,
+                    details={
+                        "message": (
+                            "No exam-page heartbeat telemetry was received for this "
+                            "attempt (possible direct-API access without the "
+                            "fullscreen/camera exam page)."
+                        )
+                    },
+                    review_status="pending",
+                )
+            )
 
     return result
 

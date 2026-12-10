@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -32,6 +32,27 @@ from app.services.audit import write_audit
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+REFRESH_COOKIE_NAME = "mmust_refresh_token"
+
+
+def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
+    response.set_cookie(
+        REFRESH_COOKIE_NAME,
+        refresh_token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/api/auth",
+        max_age=settings.refresh_token_expire_days * 86400,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(
+        REFRESH_COOKIE_NAME, path="/api/auth", samesite="none", secure=True
+    )
+
+
 def _token_response(user: User) -> LoginResponse:
     access = create_access_token(str(user.id), user.role)
     refresh = create_refresh_token(str(user.id), user.role)
@@ -44,7 +65,7 @@ def _token_response(user: User) -> LoginResponse:
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> LoginResponse:
+def login(payload: LoginRequest, request: Request, http_response: Response, db: Session = Depends(get_db)) -> LoginResponse:
     identifier = payload.identifier.strip()
     user = db.scalar(
         select(User).where(
@@ -87,6 +108,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     user.last_login_at = utcnow()
     response = _token_response(user)
+    _set_refresh_cookie(http_response, response.refresh_token)
     db.add(
         RefreshToken(
             user_id=user.id,
@@ -107,11 +129,14 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 
 @router.post("/refresh", response_model=TokenPair)
-def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenPair:
-    token_payload = decode_token(payload.refresh_token, expected_type="refresh")
+def refresh(payload: RefreshRequest, request: Request, http_response: Response, db: Session = Depends(get_db)) -> TokenPair:
+    refresh_value = payload.refresh_token or request.cookies.get(REFRESH_COOKIE_NAME)
+    if not refresh_value:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token is missing")
+    token_payload = decode_token(refresh_value, expected_type="refresh")
     record = db.scalar(
         select(RefreshToken).where(
-            RefreshToken.token_hash == hash_token(payload.refresh_token),
+            RefreshToken.token_hash == hash_token(refresh_value),
             RefreshToken.revoked_at.is_(None),
         )
     )
@@ -135,6 +160,7 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenPair
         )
     )
     db.commit()
+    _set_refresh_cookie(http_response, new_refresh)
     return TokenPair(
         access_token=access,
         refresh_token=new_refresh,
@@ -145,15 +171,20 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenPair
 @router.post("/logout", response_model=MessageResponse)
 def logout(
     payload: RefreshRequest,
+    request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
 ) -> MessageResponse:
-    record = db.scalar(
-        select(RefreshToken).where(RefreshToken.token_hash == hash_token(payload.refresh_token))
-    )
-    if record and record.revoked_at is None:
-        record.revoked_at = utcnow()
-        db.commit()
+    refresh_value = payload.refresh_token or request.cookies.get(REFRESH_COOKIE_NAME)
+    if refresh_value:
+        record = db.scalar(
+            select(RefreshToken).where(RefreshToken.token_hash == hash_token(refresh_value))
+        )
+        if record and record.revoked_at is None:
+            record.revoked_at = utcnow()
+            db.commit()
+    _clear_refresh_cookie(response)
     return MessageResponse(message="Signed out successfully")
 
 
@@ -163,7 +194,7 @@ def me(user: User = Depends(get_current_user)) -> UserMe:
 
 
 @router.post("/lecturer/login", response_model=LoginResponse)
-def lecturer_shared_login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> LoginResponse:
+def lecturer_shared_login(payload: LoginRequest, request: Request, http_response: Response, db: Session = Depends(get_db)) -> LoginResponse:
     """Shared lecturer access-code login, verified server-side against its argon2 hash.
 
     Issues normal lecturer tokens for the configured lecturer account so all
@@ -186,6 +217,7 @@ def lecturer_shared_login(payload: LoginRequest, request: Request, db: Session =
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lecturer account unavailable")
     user.last_login_at = utcnow()
     response = _token_response(user)
+    _set_refresh_cookie(http_response, response.refresh_token)
     db.add(RefreshToken(
         user_id=user.id,
         token_hash=hash_token(response.refresh_token),

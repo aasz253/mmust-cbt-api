@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import secrets
 import uuid
 from typing import Optional
+
+from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
@@ -9,9 +12,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import require_lecturer
 from app.core.database import get_db
-from app.core.security import utcnow
+from app.core.security import hash_password, utcnow
 from app.models import (
     AttemptStatus,
+    CandidatePin,
     Course,
     Examination,
     ExaminationAttempt,
@@ -373,6 +377,93 @@ def delete_examination(
     )
     db.commit()
     return {"message": "Examination deleted"}
+
+
+class GeneratePinsRequest(BaseModel):
+    registrations: list[str] = Field(min_length=1, max_length=500)
+
+
+@router.post("/{exam_id}/candidate-pins/generate")
+def generate_candidate_pins(
+    exam_id: uuid.UUID,
+    payload: GeneratePinsRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    """Issue (or replace) per-candidate exam PINs. Plaintext PINs are returned
+    once here for the lecturer to distribute; only hashes are stored."""
+    exam = _load_exam(db, exam_id)
+    pins: list[dict] = []
+    seen: set[str] = set()
+    for raw in payload.registrations:
+        reg = (raw or "").strip().upper()
+        if not reg or len(reg) > 50 or reg in seen:
+            continue
+        seen.add(reg)
+        pin = f"{secrets.randbelow(100_000_000):08d}"
+        row = db.scalar(
+            select(CandidatePin).where(
+                CandidatePin.examination_id == exam.id,
+                CandidatePin.registration_number == reg,
+            )
+        )
+        if row is None:
+            db.add(CandidatePin(examination_id=exam.id, registration_number=reg, pin_hash=hash_password(pin)))
+        else:
+            row.pin_hash = hash_password(pin)
+        pins.append({"registration_number": reg, "pin": pin})
+    db.flush()
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="CANDIDATE_PINS_GENERATED",
+        entity_type="examination",
+        entity_id=str(exam.id),
+        details={"count": len(pins)},
+        request=request,
+    )
+    db.commit()
+    return {"pins": pins, "count": len(pins)}
+
+
+@router.get("/{exam_id}/candidate-pins")
+def list_candidate_pins(
+    exam_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _lecturer: User = Depends(require_lecturer),
+) -> dict:
+    exam = _load_exam(db, exam_id)
+    regs = db.scalars(
+        select(CandidatePin.registration_number)
+        .where(CandidatePin.examination_id == exam.id)
+        .order_by(CandidatePin.registration_number)
+    ).all()
+    return {"registrations": regs, "count": len(regs)}
+
+
+@router.delete("/{exam_id}/candidate-pins")
+def delete_candidate_pins(
+    exam_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    exam = _load_exam(db, exam_id)
+    deleted = db.execute(
+        CandidatePin.__table__.delete().where(CandidatePin.examination_id == exam.id)
+    ).rowcount or 0
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="CANDIDATE_PINS_DELETED",
+        entity_type="examination",
+        entity_id=str(exam.id),
+        details={"deleted": deleted},
+        request=request,
+    )
+    db.commit()
+    return {"deleted": deleted}
 
 
 from fastapi.responses import FileResponse, Response

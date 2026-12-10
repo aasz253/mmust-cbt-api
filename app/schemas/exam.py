@@ -93,6 +93,7 @@ class AttemptState(BaseModel):
 class CandidateStartRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=255)
     registration_number: str = Field(min_length=3, max_length=50)
+    pin: Optional[str] = Field(default=None, max_length=32)
 
 
 class AnswerSaveRequest(BaseModel):

@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_client_ip, get_current_user, require_attempt, require_student
 from app.core.database import get_db
-from app.core.security import create_attempt_token, utcnow
+from app.core.security import create_attempt_token, utcnow, verify_password
 from app.models import (
     AttemptStatus,
+    CandidatePin,
     Examination,
     ExaminationAttempt,
     StudentAnswer,
@@ -142,6 +143,34 @@ def candidate_start(
 
     registration_number = payload.registration_number.strip().upper()
     full_name = payload.full_name.strip()
+
+    # When the lecturer has issued candidate PINs for this examination, the
+    # candidate must present the PIN issued for their registration number
+    # (also required to resume an in-progress attempt). Examinations with
+    # no PINs configured keep the name + registration-number flow.
+    pins_configured = db.scalar(
+        select(CandidatePin.id).where(CandidatePin.examination_id == exam_id).limit(1)
+    )
+    if pins_configured is not None:
+        pin_row = db.scalar(
+            select(CandidatePin).where(
+                CandidatePin.examination_id == exam_id,
+                CandidatePin.registration_number == registration_number,
+            )
+        )
+        supplied_pin = (payload.pin or "").strip()
+        if (
+            pin_row is None
+            or not supplied_pin
+            or not verify_password(supplied_pin, pin_row.pin_hash)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Invalid registration number or exam PIN. Use the PIN issued "
+                    "by your lecturer for this examination."
+                ),
+            )
 
     existing = db.scalar(
         select(ExaminationAttempt).where(
