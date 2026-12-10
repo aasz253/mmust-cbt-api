@@ -15,7 +15,6 @@ from app.models import (
     AttemptStatus,
     Examination,
     ExaminationAttempt,
-    ExaminationCandidate,
     StudentAnswer,
     User,
 )
@@ -33,7 +32,12 @@ from app.schemas.exam import (
 )
 from app.services.exam_delivery import build_attempt_state, create_attempt, get_result
 from app.services.exam_results import finalize_expired_attempts, mark_attempt
-from app.services.serializers import build_exam_detail, build_result_public, get_attempt_for_student
+from app.services.serializers import (
+    build_exam_detail,
+    build_exam_summary,
+    build_result_public,
+    get_attempt_for_student,
+)
 from app.utils.time import ensure_utc, seconds_remaining
 
 router = APIRouter(prefix="/examinations", tags=["Examinations"])
@@ -126,24 +130,11 @@ def candidate_start(
 
     registration_number = payload.registration_number.strip().upper()
     full_name = payload.full_name.strip()
-    candidate = db.scalar(
-        select(ExaminationCandidate).where(
-            ExaminationCandidate.examination_id == exam_id,
-            ExaminationCandidate.registration_number == registration_number,
-        )
-    )
-    if candidate is None:
-        candidate = ExaminationCandidate(
-            examination_id=exam_id,
-            registration_number=registration_number,
-            full_name=full_name,
-        )
-        db.add(candidate)
-        db.flush()
 
     existing = db.scalar(
         select(ExaminationAttempt).where(
-            ExaminationAttempt.candidate_id == candidate.id,
+            ExaminationAttempt.examination_id == exam_id,
+            ExaminationAttempt.candidate_registration_number == registration_number,
         )
     )
     if existing is not None:
@@ -163,13 +154,14 @@ def candidate_start(
         db,
         examination=exam,
         student=None,
-        candidate=candidate,
+        candidate_full_name=full_name,
+        candidate_registration_number=registration_number,
         request_user_agent=request.headers.get("user-agent"),
         ip_address=get_client_ip(request),
     )
     token = create_attempt_token(
         attempt.id,
-        timedelta(minutes=max(1, examination.duration_minutes + 5)),
+        timedelta(minutes=max(1, exam.duration_minutes + 5)),
     )
     state = build_attempt_state(db, attempt, token=token)
     db.commit()
@@ -198,7 +190,7 @@ def candidate_exam(
     attempt: ExaminationAttempt = Depends(require_attempt),
 ) -> ExamDetail:
     exam = _load_exam(db, exam_id)
-    return build_exam_detail(db, exam, attempt)
+    return build_exam_detail(exam, attempt)
 
 
 @router.get("/{exam_id}", response_model=ExamDetail)

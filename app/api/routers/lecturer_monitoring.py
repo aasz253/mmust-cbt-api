@@ -15,7 +15,6 @@ from app.models import (
     AttemptStatus,
     Examination,
     ExaminationAttempt,
-    ExaminationCandidate,
     ExaminationViolation,
     Question,
     StudentAnswer,
@@ -78,10 +77,10 @@ def list_attempts(
     query = (
         select(ExaminationAttempt)
         .join(ExaminationAttempt.examination)
+        .outerjoin(User, ExaminationAttempt.student_id == User.id)
         .where(ExaminationAttempt.examination_id == exam.id)
         .options(
             selectinload(ExaminationAttempt.student).selectinload(User.student_profile),
-            selectinload(ExaminationAttempt.candidate),
             selectinload(ExaminationAttempt.result),
         )
     )
@@ -93,8 +92,8 @@ def list_attempts(
             or_(
                 User.full_name.ilike(term),
                 User.registration_number.ilike(term),
-                ExaminationCandidate.full_name.ilike(term),
-                ExaminationCandidate.registration_number.ilike(term),
+                ExaminationAttempt.candidate_full_name.ilike(term),
+                ExaminationAttempt.candidate_registration_number.ilike(term),
             )
         )
     attempts = db.scalars(
@@ -174,8 +173,8 @@ def attempt_detail(
             id=items[0].id,
             attempt_id=attempt.id,
             student_id=attempt.student_id,
-            student_name=attempt.student.full_name,
-            registration_number=attempt.student.registration_number,
+            student_name=attempt.candidate_full_name or (attempt.student.full_name if attempt.student else "Unknown student"),
+            registration_number=attempt.candidate_registration_number or (attempt.student.registration_number if attempt.student else None),
             violation_type=violation_type,
             severity=max(items, key=lambda item: SEVERITY_RANK.get(item.severity, 0)).severity,
             occurrences=len(items),

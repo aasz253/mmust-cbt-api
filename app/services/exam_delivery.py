@@ -116,7 +116,7 @@ def build_attempt_state(
         db.scalar(
             select(ExaminationAttempt)
             .where(ExaminationAttempt.id == attempt.id)
-            .options(selectinload(ExaminationAttempt.answers), selectinload(ExaminationAttempt.candidate))
+            .options(selectinload(ExaminationAttempt.answers))
         )
         or attempt
     )
@@ -196,8 +196,8 @@ def build_attempt_state(
         answered_count=answered_count,
         flagged_count=flagged_count,
         token=token,
-        candidate_full_name=attempt.candidate.full_name if attempt.candidate else None,
-        candidate_registration_number=attempt.candidate.registration_number if attempt.candidate else None,
+        candidate_full_name=attempt.candidate_full_name,
+        candidate_registration_number=attempt.candidate_registration_number,
     )
 
 

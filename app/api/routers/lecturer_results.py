@@ -12,7 +12,6 @@ from app.core.database import get_db
 from app.models import (
     Examination,
     ExaminationAttempt,
-    ExaminationCandidate,
     ExaminationResult,
     ExaminationViolation,
     StudentProfile,
@@ -26,6 +25,10 @@ from app.services.lecturer_views import exam_to_out
 from app.utils.time import ensure_utc
 
 router = APIRouter(prefix="/lecturer", tags=["Results"])
+
+def exam_attempt_name(attempt: ExaminationAttempt) -> str:
+    return attempt.candidate_full_name or "Candidate"
+
 
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3}
 
@@ -74,11 +77,10 @@ def _collect_results(
     sort: str = "score_desc",
 ) -> tuple[list[ResultRow], ResultsSummary]:
     query = (
-        select(ExaminationResult, ExaminationAttempt, User, StudentProfile, ExaminationCandidate)
+        select(ExaminationResult, ExaminationAttempt, User, StudentProfile)
         .join(ExaminationAttempt, ExaminationResult.attempt_id == ExaminationAttempt.id)
         .outerjoin(User, ExaminationAttempt.student_id == User.id)
         .outerjoin(StudentProfile, StudentProfile.user_id == User.id)
-        .outerjoin(ExaminationCandidate, ExaminationAttempt.candidate_id == ExaminationCandidate.id)
         .where(ExaminationAttempt.examination_id == exam.id)
     )
     if search:
@@ -87,8 +89,8 @@ def _collect_results(
             or_(
                 User.full_name.ilike(term),
                 User.registration_number.ilike(term),
-                ExaminationCandidate.full_name.ilike(term),
-                ExaminationCandidate.registration_number.ilike(term),
+                ExaminationAttempt.candidate_full_name.ilike(term),
+                ExaminationAttempt.candidate_registration_number.ilike(term),
             )
         )
     if programme:
@@ -108,15 +110,15 @@ def _collect_results(
     records = db.execute(query).all()
     counts = _violation_counts(db, exam.id)
     rows: list[ResultRow] = []
-    for index, (result, attempt, student, profile, candidate) in enumerate(records, start=1):
-        owner_name = candidate.full_name if candidate else student.full_name
-        owner_registration = candidate.registration_number if candidate else student.registration_number
+    for index, (result, attempt, student, profile) in enumerate(records, start=1):
+        owner_name = attempt.candidate_full_name or (student.full_name if student else "Unknown student")
+        owner_registration = attempt.candidate_registration_number or (student.registration_number if student else None)
         owner_programme = profile.programme if profile else None
         rows.append(
             ResultRow(
                 no=index,
                 attempt_id=attempt.id,
-                student_id=attempt.candidate.id if attempt.candidate else attempt.student_id,
+                student_id=attempt.student_id or attempt.id,
                 student_name=owner_name,
                 registration_number=owner_registration,
                 programme=owner_programme,
@@ -205,8 +207,8 @@ def _violation_export_rows(
         latest = max(violations, key=lambda item: ensure_utc(item.occurred_at))
         rows.append(
             {
-                "student_name": student.full_name,
-                "registration_number": student.registration_number,
+                "student_name": (student.full_name if student else None) or exam_attempt_name(result.attempt),
+                "registration_number": (student.registration_number if student else None) or result.attempt.candidate_registration_number,
                 "violation_type": violation_type,
                 "severity": max(
                     violations, key=lambda item: SEVERITY_RANK.get(item.severity, 0)
@@ -308,12 +310,12 @@ def download_individual_result(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Result not found")
     exam = result.attempt.examination
     student = result.attempt.student
-    profile = student.student_profile
+    profile = student.student_profile if student else None
     violations = _violation_export_rows(db, exam.id, {attempt_id})
     row = {
         "no": 1,
         "attempt_id": attempt_id,
-        "student_id": student.id,
+        "student_id": student.id if student else attempt_id,
         "student_name": student.full_name,
         "registration_number": student.registration_number,
         "programme": profile.programme if profile else None,
@@ -351,13 +353,13 @@ def download_individual_result(
             content=build_csv(**common),
             media_type="text/csv; charset=utf-8",
             headers={
-                "Content-Disposition": f'attachment; filename="MMUST_RESULT_{student.registration_number or attempt_id}.csv"'
+                "Content-Disposition": f'attachment; filename="MMUST_RESULT_{(student.registration_number if student else None) or result.attempt.candidate_registration_number or attempt_id}.csv"'
             },
         )
     return Response(
         content=build_xlsx(**common),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
-            "Content-Disposition": f'attachment; filename="MMUST_RESULT_{student.registration_number or attempt_id}.xlsx"'
+            "Content-Disposition": f'attachment; filename="MMUST_RESULT_{(student.registration_number if student else None) or result.attempt.candidate_registration_number or attempt_id}.xlsx"'
         },
     )

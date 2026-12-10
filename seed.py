@@ -1,4 +1,8 @@
-"""Seed the MMUST CBT database with the course, examiner, students and 30 MCQs.
+"""Seed the MMUST CBT database with the courses, examiner and examination questions.
+
+Candidates sit examinations by entering their full name and registration number
+on the entry page; no student accounts are stored in the database.
+
 
 Run from the backend directory:
     .venv/bin/python seed.py
@@ -22,7 +26,6 @@ from app.models import (
     LecturerProfile,
     Question,
     QuestionOption,
-    StudentProfile,
     User,
     UserRole,
 )
@@ -38,16 +41,8 @@ LECTURER_OFFICE = "SPD004"
 COURSE_CODE = "CSC 311 / BIT 310"
 COURSE_TITLE = "Software Engineering"
 
-STUDENTS = [
-    ("Brian Wekesa", "COM/B/1001/2023", "brian.wekesa@student.mmust.ac.ke"),
-    ("Faith Achieng", "COM/B/1002/2023", "faith.achieng@student.mmust.ac.ke"),
-    ("Kevin Otieno", "COM/B/1003/2023", "kevin.otieno@student.mmust.ac.ke"),
-    ("Mercy Chebet", "COM/B/1004/2023", "mercy.chebet@student.mmust.ac.ke"),
-    ("Ian Mutua", "COM/B/1005/2023", "ian.mutua@student.mmust.ac.ke"),
-    ("Diana Nekesa", "COM/B/1006/2023", "diana.nekesa@student.mmust.ac.ke"),
-    ("Samuel Kariuki", "COM/B/1007/2023", "samuel.kariuki@student.mmust.ac.ke"),
-    ("Vivian Anyango", "COM/B/1008/2023", "vivian.anyango@student.mmust.ac.ke"),
-]
+# No seeded student accounts: candidates are identified by the full name and
+# registration number entered on the examination entry page (stored on the attempt).
 
 # Each entry has exactly one correct option. The examination engine shuffles both
 # questions and options for every candidate, so the stored labels are irrelevant to
@@ -477,32 +472,6 @@ def seed() -> None:
             course.title = COURSE_TITLE
             course.created_by = lecturer.id
 
-        for full_name, registration_number, email in STUDENTS:
-            student = db.scalar(select(User).where(User.registration_number == registration_number))
-            if student is None:
-                student = User(
-                    full_name=full_name,
-                    registration_number=registration_number,
-                    email=email.lower(),
-                    password_hash=hash_password(settings.seed_student_password),
-                    role=UserRole.STUDENT.value,
-                    is_active=True,
-                )
-                db.add(student)
-                db.flush()
-            else:
-                student.full_name = full_name
-                student.email = email.lower()
-                student.is_active = True
-            if student.student_profile is None:
-                db.add(
-                    StudentProfile(
-                        user_id=student.id,
-                        programme="BSc Computer Science",
-                        admission_year=2023,
-                    )
-                )
-
         existing_questions = {
             question.question_text: question
             for question in db.scalars(select(Question).where(Question.course_id == course.id)).all()
@@ -584,6 +553,10 @@ def seed() -> None:
             if exam.starts_at > exam.closes_at:
                 exam.starts_at = now - timedelta(minutes=5)
 
+        from bcs_seed import ensure_bcs
+
+        bcs_counts = ensure_bcs(db, lecturer)
+
         get_settings_row(db)
         defaults = get_examination_defaults(db)
         defaults["default_duration_minutes"] = 50
@@ -594,7 +567,9 @@ def seed() -> None:
         print(f"Course: {course.code} - {course.title}")
         print(f"Questions: {len(QUESTIONS)}")
         print(f"Examination: {exam.title} ({exam.duration_minutes} minutes, {exam.question_count} questions)")
-        print(f"Students: {len(STUDENTS)} (password from SEED_STUDENT_PASSWORD)")
+        print("Students: 0 (candidates enter name + registration number; no DB student accounts)")
+        for code, count in bcs_counts.items():
+            print(f"{code}: {count} questions, published CAT")
     except Exception:
         db.rollback()
         raise

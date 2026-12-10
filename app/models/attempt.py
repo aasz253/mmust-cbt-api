@@ -51,9 +51,6 @@ class ExaminationAttempt(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     examination: Mapped["Examination"] = relationship(back_populates="attempts")
     student: Mapped[Optional["User"]] = relationship(foreign_keys=[student_id])
-    candidate: Mapped[Optional["ExaminationCandidate"]] = relationship(
-        back_populates="attempt", foreign_keys="ExaminationCandidate.candidate_id"
-    )
     answers: Mapped[list["StudentAnswer"]] = relationship(
         back_populates="attempt", cascade="all, delete-orphan"
     )

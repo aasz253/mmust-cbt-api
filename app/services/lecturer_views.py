@@ -58,7 +58,6 @@ def exam_to_out(db: Session, exam: Examination) -> LecturerExamOut:
 
 def attempt_to_row(db: Session, attempt: ExaminationAttempt) -> AttemptMonitorRow:
     student = attempt.student
-    candidate = attempt.candidate
     profile = student.student_profile if student else None
     result = attempt.result
     violations = (
@@ -72,9 +71,9 @@ def attempt_to_row(db: Session, attempt: ExaminationAttempt) -> AttemptMonitorRo
     now = utcnow()
     return AttemptMonitorRow(
         attempt_id=attempt.id,
-        student_id=candidate.id if candidate else attempt.student_id,
-        student_name=candidate.full_name if candidate else (student.full_name if student else "Unknown student"),
-        registration_number=candidate.registration_number if candidate else (student.registration_number if student else None),
+        student_id=attempt.student_id or attempt.id,
+        student_name=attempt.candidate_full_name or (student.full_name if student else "Unknown student"),
+        registration_number=attempt.candidate_registration_number or (student.registration_number if student else None),
         programme=profile.programme if profile else None,
         status=attempt.status,
         started_at=ensure_utc(attempt.started_at),
