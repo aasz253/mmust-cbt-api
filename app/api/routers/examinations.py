@@ -57,6 +57,18 @@ def _load_exam(db: Session, exam_id: uuid.UUID) -> Examination:
     return exam
 
 
+def _load_exam_light(db: Session, exam_id: uuid.UUID) -> Examination:
+    """Load only the examination row (no course/creator eager loads).
+
+    Used on hot candidate paths (heartbeat/answer/submit) so hundreds of
+    concurrent students cost one indexed lookup instead of a join chain.
+    """
+    exam = db.get(Examination, exam_id)
+    if exam is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Examination not found")
+    return exam
+
+
 def _load_owned_attempt(
     db: Session,
     exam_id: uuid.UUID,
@@ -174,7 +186,7 @@ def candidate_attempt(
     db: Session = Depends(get_db),
     attempt: ExaminationAttempt = Depends(require_attempt),
 ) -> AttemptState:
-    exam = _load_exam(db, exam_id)
+    exam = _load_exam_light(db, exam_id)
     _expire_if_needed(db, attempt, exam)
     token = create_attempt_token(
         attempt.id,
@@ -294,7 +306,7 @@ def candidate_answer(
     db: Session = Depends(get_db),
     attempt: ExaminationAttempt = Depends(require_attempt),
 ) -> AnswerSaveResponse:
-    exam = _load_exam(db, exam_id)
+    exam = _load_exam_light(db, exam_id)
     _expire_if_needed(db, attempt, exam)
 
     valid_question_ids = {uuid.UUID(question_id) for question_id in attempt.question_order}
@@ -408,7 +420,7 @@ def candidate_heartbeat(
     db: Session = Depends(get_db),
     attempt: ExaminationAttempt = Depends(require_attempt),
 ) -> HeartbeatResponse:
-    exam = _load_exam(db, exam_id)
+    exam = _load_exam_light(db, exam_id)
     if attempt.status != AttemptStatus.IN_PROGRESS.value:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Attempt already submitted")
     if ensure_utc(attempt.deadline_at) <= utcnow():
@@ -473,7 +485,7 @@ def candidate_submit(
 ) -> SubmitResponse:
     if not payload.confirm:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Submission confirmation is required")
-    exam = _load_exam(db, exam_id)
+    exam = _load_exam_light(db, exam_id)
 
     if attempt.status != AttemptStatus.IN_PROGRESS.value:
         result = get_result(db, attempt.id)
