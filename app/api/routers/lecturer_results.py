@@ -187,7 +187,7 @@ def _violation_export_rows(
             User,
             ExaminationAttempt,
         )
-        .join(User, ExaminationViolation.student_id == User.id)
+        .outerjoin(User, ExaminationViolation.student_id == User.id)
         .join(ExaminationAttempt, ExaminationViolation.attempt_id == ExaminationAttempt.id)
         .where(ExaminationViolation.examination_id == exam_id)
     )
@@ -207,8 +207,8 @@ def _violation_export_rows(
         latest = max(violations, key=lambda item: ensure_utc(item.occurred_at))
         rows.append(
             {
-                "student_name": (student.full_name if student else None) or exam_attempt_name(result.attempt),
-                "registration_number": (student.registration_number if student else None) or result.attempt.candidate_registration_number,
+                "student_name": (student.full_name if student else None) or attempts.candidate_full_name or "Candidate",
+                "registration_number": (student.registration_number if student else None) or attempts.candidate_registration_number,
                 "violation_type": violation_type,
                 "severity": max(
                     violations, key=lambda item: SEVERITY_RANK.get(item.severity, 0)
@@ -316,8 +316,8 @@ def download_individual_result(
         "no": 1,
         "attempt_id": attempt_id,
         "student_id": student.id if student else attempt_id,
-        "student_name": student.full_name,
-        "registration_number": student.registration_number,
+        "student_name": (student.full_name if student else None) or result.attempt.candidate_full_name or "Candidate",
+        "registration_number": (student.registration_number if student else None) or result.attempt.candidate_registration_number,
         "programme": profile.programme if profile else None,
         "score": result.score,
         "total_marks": result.total_marks,

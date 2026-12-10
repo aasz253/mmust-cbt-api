@@ -10,6 +10,14 @@ WARNINGS = {
         "WARNING: You have exited examination fullscreen mode. This event has been "
         "recorded and reported to your lecturer. Return to fullscreen to continue."
     ),
+    ViolationType.CAMERA_NOT_ENABLED.value: (
+        "WARNING: Your camera is not enabled. This examination requires camera access. "
+        "Allow camera access to continue; this event has been recorded."
+    ),
+    ViolationType.CAMERA_OFF.value: (
+        "WARNING: Your camera was turned off or disconnected during the examination. "
+        "This event has been recorded. Turn your camera back on immediately."
+    ),
     ViolationType.TAB_SWITCH.value: (
         "WARNING: You switched away from the examination tab. The time away from the "
         "examination has been recorded and reported to your lecturer."
@@ -75,6 +83,15 @@ def calculate_severity(
     elif violation_type == ViolationType.WINDOW_BLUR.value:
         severity = (
             ViolationSeverity.MEDIUM.value if occurrence >= 5 else ViolationSeverity.LOW.value
+        )
+    elif violation_type in {
+        ViolationType.CAMERA_NOT_ENABLED.value,
+        ViolationType.CAMERA_OFF.value,
+    }:
+        severity = (
+            ViolationSeverity.HIGH.value
+            if occurrence >= 2
+            else ViolationSeverity.MEDIUM.value
         )
     elif violation_type in {
         ViolationType.PAGE_RELOAD.value,

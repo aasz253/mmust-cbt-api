@@ -172,7 +172,7 @@ def attempt_detail(
         ViolationMonitorRow(
             id=items[0].id,
             attempt_id=attempt.id,
-            student_id=attempt.student_id,
+            student_id=attempt.student_id or attempt.id,
             student_name=attempt.candidate_full_name or (attempt.student.full_name if attempt.student else "Unknown student"),
             registration_number=attempt.candidate_registration_number or (attempt.student.registration_number if attempt.student else None),
             violation_type=violation_type,
@@ -209,7 +209,7 @@ def list_violations(
     finalize_expired_attempts(db)
     query = (
         select(ExaminationViolation, User, ExaminationAttempt)
-        .join(User, ExaminationViolation.student_id == User.id)
+        .outerjoin(User, ExaminationViolation.student_id == User.id)
         .join(
             ExaminationAttempt,
             ExaminationViolation.attempt_id == ExaminationAttempt.id,
@@ -256,9 +256,9 @@ def list_violations(
             ViolationMonitorRow(
                 id=violations[0].id,
                 attempt_id=attempt_id,
-                student_id=student.id,
-                student_name=student.full_name,
-                registration_number=student.registration_number,
+                student_id=student.id if student else attempt.id,
+                student_name=student.full_name if student else (attempt.candidate_full_name or "Candidate"),
+                registration_number=(student.registration_number if student else None) or attempt.candidate_registration_number,
                 violation_type=violation_type,
                 severity=max(
                     violations, key=lambda item: SEVERITY_RANK.get(item.severity, 0)

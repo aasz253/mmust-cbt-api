@@ -35,31 +35,34 @@ from app.services.lecturer_views import attempt_to_row, exam_to_out
 router = APIRouter(prefix="/lecturer", tags=["Lecturer"])
 
 
-def _active_exam(db: Session) -> Optional[Examination]:
+def _active_exam(db: Session, course_id: Optional[uuid.UUID] = None) -> Optional[Examination]:
+    query = select(Examination).where(Examination.status == "published")
+    if course_id is not None:
+        query = query.where(Examination.course_id == course_id)
     exam = db.scalar(
-        select(Examination)
-        .where(Examination.status == "published")
-        .options(selectinload(Examination.course))
-        .order_by(Examination.starts_at.desc())
+        query.options(selectinload(Examination.course)).order_by(Examination.starts_at.desc())
     )
     if exam:
         return exam
+    fallback = select(Examination)
+    if course_id is not None:
+        fallback = fallback.where(Examination.course_id == course_id)
     return db.scalar(
-        select(Examination)
-        .options(selectinload(Examination.course))
-        .order_by(Examination.created_at.desc())
+        fallback.options(selectinload(Examination.course)).order_by(Examination.created_at.desc())
     )
 
 
 @router.get("/dashboard", response_model=DashboardOverview)
 def dashboard(
-    db: Session = Depends(get_db), _lecturer: User = Depends(require_lecturer)
+    db: Session = Depends(get_db),
+    _lecturer: User = Depends(require_lecturer),
+    course_id: Optional[uuid.UUID] = None,
 ) -> DashboardOverview:
     finalize_expired_attempts(db)
     total_students = (
         db.scalar(select(func.count(User.id)).where(User.role == UserRole.STUDENT.value)) or 0
     )
-    exam = _active_exam(db)
+    exam = _active_exam(db, course_id)
     if exam is None:
         return DashboardOverview(
             total_students=total_students,
@@ -79,7 +82,7 @@ def dashboard(
     submitted = sum(1 for attempt in attempts if attempt.status != AttemptStatus.IN_PROGRESS.value)
     with_violations = (
         db.scalar(
-            select(func.count(func.distinct(ExaminationViolation.student_id))).where(
+            select(func.count(func.distinct(ExaminationViolation.attempt_id))).where(
                 ExaminationViolation.examination_id == exam.id
             )
         )
