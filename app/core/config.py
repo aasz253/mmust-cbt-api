@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # Argon2 hash of the shared lecturer access code. When set, it overrides
     # the baked-in default hash in app.core.security.
     lecturer_shared_password_hash: Optional[str] = None
+    # OpenRouter key for AI question generation (server-side only, never
+    # exposed to the frontend). Set OPENROUTER_API_KEY in the environment.
+    openrouter_api_key: Optional[str] = None
+    openrouter_model: str = "meta/muse-ember-1.1:free"
     seed_lecturer_email: str = "awaliaro@mmust.ac.ke"
     seed_lecturer_password: str = "change-me-lecturer-password"
     seed_student_password: str = "change-me-student-password"

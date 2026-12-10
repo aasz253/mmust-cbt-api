@@ -34,7 +34,10 @@ from app.schemas.lecturer import (
     QuestionOut,
     QuestionUpdate,
 )
+from pydantic import BaseModel, Field
+
 from app.schemas.lecturer_extra import QuestionImportError, QuestionImportResponse
+from app.services.ai_questions import AIQuestionError, generate_questions
 from app.services.audit import write_audit
 
 router = APIRouter(prefix="/lecturer/questions", tags=["Question bank"])
@@ -209,6 +212,105 @@ def delete_question(
     )
     db.commit()
     return {"message": message}
+
+
+class GenerateAIRequest(BaseModel):
+    course_id: uuid.UUID
+    topic: str = Field(min_length=2, max_length=150)
+    count: int = Field(default=10, ge=1, le=50)
+    difficulty: str = Field(default="medium", max_length=20)
+
+
+@router.post("/generate-ai")
+def generate_ai_questions(
+    payload: GenerateAIRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    """Generate MCQs with a free OpenRouter model for the given topic/count.
+
+    The lecturer enters one topic and how many questions (e.g. “create me
+    15”); the service generates them, shuffles each question's options
+    server-side, skips duplicates already in the bank, and saves the rest
+    to this unit's question bank ready to use in an examination.
+    """
+    course = db.get(Course, payload.course_id)
+    if course is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+    difficulty = payload.difficulty.strip().lower()
+    if difficulty not in {"easy", "medium", "hard"}:
+        difficulty = "medium"
+    try:
+        items = generate_questions(
+            topic=payload.topic.strip(),
+            count=payload.count,
+            difficulty=difficulty,
+            course_title=f"{course.code} {course.title}",
+        )
+    except AIQuestionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
+        ) from exc
+    existing_texts = {
+        row[0].casefold()
+        for row in db.execute(
+            select(Question.question_text).where(Question.course_id == course.id)
+        ).all()
+    }
+    created: list[dict] = []
+    skipped = 0
+    for item in items:
+        if item["question_text"].casefold() in existing_texts:
+            skipped += 1
+            continue
+        question = Question(
+            course_id=course.id,
+            created_by=lecturer.id,
+            topic=payload.topic.strip(),
+            question_text=item["question_text"],
+            explanation="",
+            difficulty=difficulty,
+            question_type="mcq",
+            marks=1,
+            is_active=True,
+        )
+        db.add(question)
+        db.flush()
+        for label, option in zip("ABCD", item["options"]):
+            db.add(
+                QuestionOption(
+                    question_id=question.id,
+                    label=label,
+                    option_text=option["text"],
+                    is_correct=bool(option["is_correct"]),
+                )
+            )
+        created.append(
+            {
+                "id": str(question.id),
+                "topic": question.topic,
+                "question_text": question.question_text,
+            }
+        )
+        existing_texts.add(item["question_text"].casefold())
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="AI_QUESTIONS_GENERATED",
+        entity_type="course",
+        entity_id=str(course.id),
+        details={
+            "topic": payload.topic.strip(),
+            "requested": payload.count,
+            "created": len(created),
+            "skipped_duplicates": skipped,
+            "difficulty": difficulty,
+        },
+        request=request,
+    )
+    db.commit()
+    return {"created": len(created), "skipped": skipped, "questions": created}
 
 
 @router.post("/import", response_model=QuestionImportResponse)
