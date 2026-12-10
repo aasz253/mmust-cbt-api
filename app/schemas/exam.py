@@ -96,6 +96,12 @@ class CandidateStartRequest(BaseModel):
     pin: Optional[str] = Field(default=None, max_length=32)
 
 
+class CandidateStartByPinRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=255)
+    registration_number: str = Field(min_length=3, max_length=50)
+    pin: str = Field(min_length=4, max_length=32)
+
+
 class AnswerSaveRequest(BaseModel):
     question_id: uuid.UUID
     selected_option_id: Optional[uuid.UUID] = None

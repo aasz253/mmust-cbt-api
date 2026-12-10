@@ -23,6 +23,7 @@ from app.schemas.exam import (
     AnswerSaveRequest,
     AnswerSaveResponse,
     AttemptState,
+    CandidateStartByPinRequest,
     CandidateStartRequest,
     ExamDetail,
     ExamSummary,
@@ -133,6 +134,66 @@ def candidate_start(
     db: Session = Depends(get_db),
 ) -> AttemptState:
     exam = _load_exam(db, exam_id)
+    return _start_candidate_attempt(
+        db, exam, payload.full_name, payload.registration_number, payload.pin, request
+    )
+
+
+@router.post("/candidate/start-by-pin", response_model=AttemptState)
+def candidate_start_by_pin(
+    payload: CandidateStartByPinRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> AttemptState:
+    """Start by exam PIN alone: the shared PIN identifies which open
+    examination (course unit) the candidate belongs to, so the candidate
+    never has to select a course/exam in the UI."""
+    supplied_pin = (payload.pin or "").strip()
+    if not supplied_pin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid exam PIN. Use the PIN given by your lecturer for your course unit.",
+        )
+    now = utcnow()
+    published = db.scalars(
+        select(Examination).where(Examination.status == "published")
+    ).all()
+    matched = None
+    for exam in published:
+        if (
+            ensure_utc(exam.starts_at) <= now <= ensure_utc(exam.closes_at)
+            and exam.exam_pin_hash
+            and verify_password(supplied_pin, exam.exam_pin_hash)
+        ):
+            matched = exam
+            break
+    if matched is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid exam PIN. Use the PIN given by your lecturer for your course unit.",
+        )
+    return _start_candidate_attempt(
+        db,
+        matched,
+        payload.full_name,
+        payload.registration_number,
+        supplied_pin,
+        request,
+        pin_already_verified=True,
+    )
+
+
+def _start_candidate_attempt(
+    db: Session,
+    exam: Examination,
+    full_name_raw: str,
+    registration_raw: str,
+    pin: Optional[str],
+    request: Request,
+    *,
+    pin_already_verified: bool = False,
+) -> AttemptState:
+    exam_id = exam.id
     now = utcnow()
     if exam.status != "published":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This examination is not open for candidates")
@@ -141,15 +202,19 @@ def candidate_start(
     if now >= ensure_utc(exam.closes_at):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This examination has closed")
 
-    registration_number = payload.registration_number.strip().upper()
-    full_name = payload.full_name.strip()
+    registration_number = registration_raw.strip().upper()
+    full_name = full_name_raw.strip()
 
     # When the lecturer has issued candidate PINs for this examination, the
     # candidate must present the PIN issued for their registration number
     # (also required to resume an in-progress attempt). Examinations with
     # no PINs configured keep the name + registration-number flow.
-    pins_configured = db.scalar(
-        select(CandidatePin.id).where(CandidatePin.examination_id == exam_id).limit(1)
+    pins_configured = (
+        None
+        if pin_already_verified
+        else db.scalar(
+            select(CandidatePin.id).where(CandidatePin.examination_id == exam_id).limit(1)
+        )
     )
     if pins_configured is not None:
         pin_row = db.scalar(
@@ -158,7 +223,7 @@ def candidate_start(
                 CandidatePin.registration_number == registration_number,
             )
         )
-        supplied_pin = (payload.pin or "").strip()
+        supplied_pin = (pin or "").strip()
         if (
             pin_row is None
             or not supplied_pin
@@ -169,6 +234,17 @@ def candidate_start(
                 detail=(
                     "Invalid registration number or exam PIN. Use the PIN issued "
                     "by your lecturer for this examination."
+                ),
+            )
+    elif exam.exam_pin_hash and not pin_already_verified:
+        # Whole-exam PIN: one lecturer-issued PIN for every candidate.
+        supplied_pin = (pin or "").strip()
+        if not supplied_pin or not verify_password(supplied_pin, exam.exam_pin_hash):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Invalid exam PIN. Use the PIN given by your lecturer for "
+                    "this examination."
                 ),
             )
 

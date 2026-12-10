@@ -466,4 +466,72 @@ def delete_candidate_pins(
     return {"deleted": deleted}
 
 
+@router.post("/{exam_id}/exam-pin/generate")
+def generate_exam_pin(
+    exam_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    """Set (or replace) the whole-exam PIN shared by all candidates.
+
+    The plaintext PIN is returned once for the lecturer to announce/write
+    down; only its argon2 hash is stored. Per-candidate PINs, when present
+    for an exam, take precedence over the shared exam PIN."""
+    exam = _load_exam(db, exam_id)
+    pin = f"{secrets.randbelow(100_000_000):08d}"
+    exam.exam_pin_hash = hash_password(pin)
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="EXAM_PIN_SET",
+        entity_type="examination",
+        entity_id=str(exam.id),
+        details={"exam_id": str(exam.id)},
+        request=request,
+    )
+    db.commit()
+    return {"pin": pin, "exam_id": str(exam.id)}
+
+
+@router.get("/{exam_id}/exam-pin")
+def exam_pin_status(
+    exam_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _lecturer: User = Depends(require_lecturer),
+) -> dict:
+    exam = _load_exam(db, exam_id)
+    per_candidate = (
+        db.scalar(
+            select(func.count(CandidatePin.id)).where(CandidatePin.examination_id == exam.id)
+        )
+        or 0
+    )
+    return {"configured": bool(exam.exam_pin_hash), "per_candidate_pins": per_candidate}
+
+
+@router.delete("/{exam_id}/exam-pin")
+def delete_exam_pin(
+    exam_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    """Remove the whole-exam PIN (candidates then need per-candidate PINs if
+    configured, otherwise name + registration number only)."""
+    exam = _load_exam(db, exam_id)
+    exam.exam_pin_hash = None
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="EXAM_PIN_CLEARED",
+        entity_type="examination",
+        entity_id=str(exam.id),
+        details={"exam_id": str(exam.id)},
+        request=request,
+    )
+    db.commit()
+    return {"cleared": True}
+
+
 from fastapi.responses import FileResponse, Response

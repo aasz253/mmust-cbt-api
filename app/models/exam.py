@@ -32,6 +32,7 @@ class Examination(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     title: Mapped[str] = mapped_column(String(220), nullable=False)
+    exam_pin_hash: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     academic_year: Mapped[str] = mapped_column(String(20), default="2026/2027", nullable=False)
     semester: Mapped[str] = mapped_column(String(20), default="I", nullable=False)
     instructions: Mapped[str] = mapped_column(Text, nullable=False)
