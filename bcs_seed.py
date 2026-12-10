@@ -20,6 +20,7 @@ BCS_COURSES = [
     ("BCS 311", "BCS 311 - Software Engineering", "Software Engineering course unit."),
     ("BCS 315", "BCS 315 - Automata Theory", "Automata Theory course unit."),
     ("BCS 215", "BCS 215 - Systems Analysis & Design", "Systems Analysis and Design course unit."),
+    ("BCS 374", "BCS 374 - Mobile Computing", "Mobile Computing course unit."),
 ]
 
 # Each list MUST contain exactly 30 items.
@@ -121,6 +122,40 @@ BCS_QUESTIONS: dict[str, list[tuple]] = {
         ("System Maintenance", "Re-engineering a legacy system involves", "Reverse engineering it and then forward engineering a restructured system", ["Only documenting it", "Deleting it without replacement", "Buying a new building"], "hard"),
     ],
 }
+
+
+BCS_QUESTIONS["BCS 374"] = [
+    ('Android Platform', 'What is the correct order of Android architecture layers from top to bottom?', 'Applications, Application Framework, Android Runtime and Libraries, Linux Kernel', ['Linux Kernel, Android Runtime, Applications, Application Framework', 'Application Framework, Linux Kernel, Applications, Android Runtime', 'Android Runtime, Linux Kernel, Application Framework, Applications'], 'medium'),
+    ('Android Development', 'In Android, an APK file is', 'Android Package Kit containing the app code, resources and manifest', ['A backup of phone photos', 'An audio playlist format', 'A firmware-only update with no app code'], 'easy'),
+    ('Android Development', 'What is the main purpose of an Android App Bundle (AAB)?', 'To generate optimized APKs per device configuration (density, ABI, language)', ['To compress user photos', 'To replace the Linux kernel', 'To store passwords securely'], 'medium'),
+    ('Android Development', "An Android Activity's onPause() method is called when", 'The activity is partially obscured or loses focus', ['The app is uninstalled', 'The device battery is full', 'The user opens system settings only'], 'medium'),
+    ('Android Development', 'In Android, a Fragment is best described as', 'A modular, reusable portion of a user interface within an Activity', ['A complete standalone app', 'A type of database table', 'A network protocol'], 'easy'),
+    ('iOS Development', 'The primary programming language for modern native iOS development is', 'Swift', ['Kotlin', 'PHP', 'Ruby'], 'easy'),
+    ('iOS Development', 'The MVC pattern widely used in iOS separates an app into', 'Model, View and Controller', ['Menu, Video and Camera', 'Memory, Virtualization and Cache', 'Mobile, Voice and Cloud'], 'easy'),
+    ('Cross-Platform Development', 'Which of these allows one codebase to build native apps for both Android and iOS?', 'Flutter', ['Android Studio', 'Xcode', 'Gradle'], 'easy'),
+    ('Mobile UI Design', 'Responsive mobile design mainly means', 'The layout adapts fluidly to different screen sizes and orientations', ['The app only works on one phone model', 'All text is the same fixed size everywhere', 'The app must be used in landscape only'], 'easy'),
+    ('Mobile UI Design', 'A recommended minimum touch target size on mobile interfaces is about', '44-48 dp (points) in each dimension', ['10 dp', '100 dp', '1 dp'], 'medium'),
+    ('Mobile UI Design', 'Material Design is', "Google's design language specifying visual, motion and interaction guidelines for apps", ['A mobile database', 'A programming language', 'A network security protocol'], 'easy'),
+    ('Wireless Networks', 'Bluetooth is primarily designed for', 'Short-range personal area communication (about 10 m for typical devices)', ['Long-distance satellite links', 'City-wide broadband replacing Wi-Fi', 'Undersea cable communication'], 'easy'),
+    ('Wireless Networks', 'Wi-Fi wireless LAN standards are defined by IEEE under the family', 'IEEE 802.11', ['IEEE 802.3', 'IEEE 1394', 'IEEE 1284'], 'easy'),
+    ('Mobile Networks', '5G use-case categories include', 'Enhanced mobile broadband, ultra-reliable low-latency communication, and massive machine-type communication', ['Only voice calls', 'Only SMS messaging', 'Only television broadcasting'], 'medium'),
+    ('Wireless Networks', 'Near Field Communication (NFC) operates at', '13.56 MHz over a few centimetres', ['2.4 GHz over 10 km', '900 MHz over 100 km', '60 GHz over 1 km'], 'medium'),
+    ('Location Services', 'GPS positioning works by', 'Receiving signals from multiple Earth-orbiting satellites and computing position from them', ['Measuring nearby Wi-Fi router strength only', 'Using mobile mast IDs only', 'Asking the user to type coordinates'], 'easy'),
+    ('Device Sensors', 'An accelerometer primarily measures', 'Acceleration, including the effect of gravity on the device', ['Air pressure only', 'Magnetic north only', 'Heart rate only'], 'easy'),
+    ('Device Sensors', 'A gyroscope in a smartphone measures', 'Rotational movement and orientation changes', ['Temperature changes', 'Battery level', 'Signal strength'], 'easy'),
+    ('Mobile Data', 'SQLite is best described as', 'A lightweight embedded relational database stored on the device', ['A cloud server database', 'An image compression format', 'A mobile operating system'], 'easy'),
+    ('Offline-First Design', 'An offline-first mobile app', 'Stores and works with local data without connectivity, then syncs when online', ['Refuses to start without internet', 'Deletes data when offline', 'Only works on Wi-Fi'], 'medium'),
+    ('Mobile Backend', 'A REST API is an interface where', 'Clients access resources over HTTP using standard methods such as GET, POST, PUT and DELETE', ['Apps call functions inside the kernel only', 'Data is sent only by SMS', 'The database is exposed directly to the internet'], 'medium'),
+    ('Push Notifications', 'Android push notifications are normally delivered through', 'Firebase Cloud Messaging (FCM)', ['Bluetooth beacons', 'USB cables', 'The FM radio'], 'medium'),
+    ('Mobile Security', 'App sandboxing on mobile operating systems means', "Each app runs isolated with its own storage and permissions, limiting access to other apps' data", ['Apps can freely read all device files', 'All apps share one password', 'The device has no firewall'], 'medium'),
+    ('Mobile Security', 'Encrypting mobile traffic in transit is mainly achieved with', 'HTTPS/TLS', ['Sending data as plain text', 'Turning off Wi-Fi', 'Using shorter passwords'], 'easy'),
+    ('Mobile Security', 'Biometric authentication on phones uses', 'Body characteristics such as fingerprint or face features to verify identity', ['Only a typed username', 'The device colour', "The phone's serial number alone"], 'easy'),
+    ('Battery Optimization', 'Which practice best reduces battery drain in a mobile app?', 'Deferring background work and batching network requests (e.g. during charging/Doze-friendly periods)', ['Keeping GPS polling every second all day', 'Keeping the screen at maximum brightness permanently', 'Re-downloading the same data repeatedly'], 'medium'),
+    ('Mobile Testing', 'An emulator differs from a simulator because an emulator', 'Mimics both the hardware and software of the target device', ['Only replays mouse clicks', 'Has no operating system at all', 'Runs only on real phones'], 'medium'),
+    ('App Deployment', 'Before publishing an Android app to the Play Store it must be', "Signed with the developer's release keystore", ['Written in assembly only', 'Rooted on the test phone', 'Saved as a text file'], 'medium'),
+    ('Wearables & IoT', 'Smartwatches commonly monitor health by using sensors such as', 'Optical heart-rate and motion sensors', ['GPS-only positioning with no sensors', 'Keyboard input only', 'Printer telemetry'], 'easy'),
+    ('Progressive Web Apps', 'A Progressive Web App (PWA) is installable and works offline mainly because it uses', 'A web app manifest and a service worker for caching', ['A native kernel module', 'Root access on the phone', 'A separate desktop server'], 'medium'),
+]
 
 
 def _rotated_options(correct: str, wrongs: list[str], index: int) -> list[tuple[str, bool]]:
