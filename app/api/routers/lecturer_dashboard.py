@@ -4,7 +4,8 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, or_, select
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import require_lecturer
@@ -12,11 +13,16 @@ from app.core.database import get_db
 from app.core.security import hash_password, utcnow
 from app.models import (
     AttemptStatus,
+    CandidatePin,
     Course,
     Examination,
     ExaminationAttempt,
     ExaminationResult,
+    ExaminationSession,
     ExaminationViolation,
+    Question,
+    QuestionOption,
+    StudentAnswer,
     StudentProfile,
     User,
     UserRole,
@@ -359,3 +365,112 @@ def list_courses(
         {"id": str(course.id), "code": course.code, "title": course.title}
         for course in courses
     ]
+
+
+class CourseCreate(BaseModel):
+    code: str = Field(min_length=2, max_length=30)
+    title: str = Field(min_length=3, max_length=200)
+
+
+@router.post("/courses", status_code=status.HTTP_201_CREATED)
+def create_course(
+    payload: CourseCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    """Add a new course unit. The lecturer then selects it, adds questions,
+    creates/publishes its examination and sets its exam PIN for students."""
+    code = payload.code.strip().upper()
+    existing = db.scalar(select(Course).where(func.upper(Course.code) == code))
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Course unit {code} already exists",
+        )
+    course = Course(
+        code=code,
+        title=payload.title.strip(),
+        school="School of Computing and Informatics",
+        department="Department of Computer Science",
+        description="",
+        created_by=lecturer.id,
+    )
+    db.add(course)
+    db.flush()
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="COURSE_CREATED",
+        entity_type="course",
+        entity_id=str(course.id),
+        details={"code": code, "title": course.title},
+        request=request,
+    )
+    db.commit()
+    return {"id": str(course.id), "code": course.code, "title": course.title}
+
+
+@router.delete("/courses/{course_id}")
+def delete_course(
+    course_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    lecturer: User = Depends(require_lecturer),
+) -> dict:
+    """Delete a course unit and ALL its data: examinations, questions,
+    candidate PINs, attempts, answers, results, sessions and violations.
+    Permanent and audited. The unit code becomes available again."""
+    course = db.get(Course, course_id)
+    if course is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+    code = course.code
+    exams = db.scalars(select(Examination).where(Examination.course_id == course.id)).all()
+    exam_ids = [e.id for e in exams]
+    attempt_count = 0
+    if exam_ids:
+        attempt_ids = [
+            a.id
+            for a in db.scalars(
+                select(ExaminationAttempt).where(ExaminationAttempt.examination_id.in_(exam_ids))
+            ).all()
+        ]
+        attempt_count = len(attempt_ids)
+        if attempt_ids:
+            db.execute(delete(StudentAnswer).where(StudentAnswer.attempt_id.in_(attempt_ids)))
+            db.execute(delete(ExaminationResult).where(ExaminationResult.attempt_id.in_(attempt_ids)))
+            db.execute(delete(ExaminationSession).where(ExaminationSession.attempt_id.in_(attempt_ids)))
+            db.execute(delete(ExaminationViolation).where(ExaminationViolation.examination_id.in_(exam_ids)))
+            db.execute(delete(ExaminationAttempt).where(ExaminationAttempt.id.in_(attempt_ids)))
+        db.execute(delete(CandidatePin).where(CandidatePin.examination_id.in_(exam_ids)))
+        db.execute(delete(Examination).where(Examination.id.in_(exam_ids)))
+    questions = db.scalars(select(Question).where(Question.course_id == course.id)).all()
+    question_count = len(questions)
+    if questions:
+        qids = [q.id for q in questions]
+        db.execute(delete(QuestionOption).where(QuestionOption.question_id.in_(qids)))
+        db.execute(delete(Question).where(Question.id.in_(qids)))
+    db.delete(course)
+    db.flush()
+    write_audit(
+        db,
+        actor_id=lecturer.id,
+        action="COURSE_DELETED",
+        entity_type="course",
+        entity_id=str(course.id),
+        details={
+            "code": code,
+            "examinations": len(exam_ids),
+            "questions": question_count,
+            "attempts": attempt_count,
+        },
+        request=request,
+    )
+    db.commit()
+    return {
+        "deleted": True,
+        "code": code,
+        "examinations": len(exam_ids),
+        "questions": question_count,
+        "attempts": attempt_count,
+    }
