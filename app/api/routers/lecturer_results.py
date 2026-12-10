@@ -20,7 +20,13 @@ from app.models import (
 )
 from app.schemas.lecturer import ResultsResponse, ResultsSummary, ResultRow
 from app.services.exam_results import finalize_expired_attempts
-from app.services.export import build_csv, build_xlsx, export_filename
+from app.services.export import (
+    build_csv,
+    build_docx,
+    build_pdf,
+    build_xlsx,
+    export_filename,
+)
 from app.services.lecturer_views import exam_to_out
 from app.utils.time import ensure_utc
 
@@ -228,9 +234,35 @@ def _violation_export_rows(
     return rows
 
 
+def _build_export_response(export_format: str, common: dict, filename_stem: str) -> Response:
+    if export_format == "csv":
+        return Response(
+            content=build_csv(**common),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename_stem}.csv"'},
+        )
+    if export_format == "pdf":
+        return Response(
+            content=build_pdf(**common),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{filename_stem}.pdf"'},
+        )
+    if export_format == "docx":
+        return Response(
+            content=build_docx(**common),
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="{filename_stem}.docx"'},
+        )
+    return Response(
+        content=build_xlsx(**common),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename_stem}.xlsx"'},
+    )
+
+
 @router.get("/results/export")
 def export_results(
-    format: str = Query(default="xlsx", pattern="^(xlsx|csv)$"),
+    format: str = Query(default="xlsx", pattern="^(xlsx|csv|docx|pdf)$"),
     examination_id: Optional[uuid.UUID] = None,
     search: Optional[str] = Query(default=None, max_length=200),
     programme: Optional[str] = None,
@@ -267,29 +299,13 @@ def export_results(
         semester=exam.semester,
         lecturer=exam.creator.full_name if exam.creator else "Waliaro M. Apollo",
     )
-    if format == "csv":
-        content = build_csv(**common)
-        return Response(
-            content=content,
-            media_type="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": f'attachment; filename="{export_filename("csv")}"'
-            },
-        )
-    content = build_xlsx(**common)
-    return Response(
-        content=content,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={
-            "Content-Disposition": f'attachment; filename="{export_filename("xlsx")}"'
-        },
-    )
+    return _build_export_response(format, common, export_filename("csv")[:-4])
 
 
 @router.get("/results/{attempt_id}/download")
 def download_individual_result(
     attempt_id: uuid.UUID,
-    format: str = Query(default="xlsx", pattern="^(xlsx|csv)$"),
+    format: str = Query(default="xlsx", pattern="^(xlsx|csv|docx|pdf)$"),
     db: Session = Depends(get_db),
     _lecturer: User = Depends(require_lecturer),
 ) -> Response:
@@ -348,18 +364,5 @@ def download_individual_result(
         semester=exam.semester,
         lecturer=exam.creator.full_name if exam.creator else "Waliaro M. Apollo",
     )
-    if format == "csv":
-        return Response(
-            content=build_csv(**common),
-            media_type="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": f'attachment; filename="MMUST_RESULT_{(student.registration_number if student else None) or result.attempt.candidate_registration_number or attempt_id}.csv"'
-            },
-        )
-    return Response(
-        content=build_xlsx(**common),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={
-            "Content-Disposition": f'attachment; filename="MMUST_RESULT_{(student.registration_number if student else None) or result.attempt.candidate_registration_number or attempt_id}.xlsx"'
-        },
-    )
+    stem = f"MMUST_RESULT_{(student.registration_number if student else None) or result.attempt.candidate_registration_number or attempt_id}"
+    return _build_export_response(format, common, stem)
