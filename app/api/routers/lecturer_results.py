@@ -297,7 +297,7 @@ def export_results(
         course_title=course.title,
         academic_year=exam.academic_year,
         semester=exam.semester,
-        lecturer=exam.creator.full_name if exam.creator else "Waliaro M. Apollo",
+        lecturer=exam.creator.full_name if exam.creator else "MMUST Admin",
     )
     return _build_export_response(format, common, export_filename("csv")[:-4])
 
@@ -362,7 +362,7 @@ def download_individual_result(
         course_title=exam.course.title,
         academic_year=exam.academic_year,
         semester=exam.semester,
-        lecturer=exam.creator.full_name if exam.creator else "Waliaro M. Apollo",
+        lecturer=exam.creator.full_name if exam.creator else "MMUST Admin",
     )
     stem = f"MMUST_RESULT_{(student.registration_number if student else None) or result.attempt.candidate_registration_number or attempt_id}"
     return _build_export_response(format, common, stem)

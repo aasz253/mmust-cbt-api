@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     # exposed to the frontend). Set OPENROUTER_API_KEY in the environment.
     openrouter_api_key: Optional[str] = None
     openrouter_model: str = "meta/muse-ember-1.1:free"
-    seed_lecturer_email: str = "awaliaro@mmust.ac.ke"
+    seed_lecturer_email: str = "onlinecats@asdo.co.ke"
     seed_lecturer_password: str = "change-me-lecturer-password"
     seed_student_password: str = "change-me-student-password"
 

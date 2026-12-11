@@ -71,7 +71,11 @@ def build_exam_detail(
             if lecturer and lecturer.lecturer_profile
             else None
         ),
-        lecture_room="SPD004",
+        lecture_room=(
+            lecturer.lecturer_profile.office
+            if lecturer and lecturer.lecturer_profile and lecturer.lecturer_profile.office
+            else ""
+        ),
     )
 
 

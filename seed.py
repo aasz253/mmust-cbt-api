@@ -32,11 +32,11 @@ from app.models import (
 from app.services.grading import DEFAULT_GRADING_SCALE
 from app.services.settings import get_examination_defaults, get_settings_row
 
-LECTURER_NAME = "Waliaro M. Apollo"
-LECTURER_EMAIL = "awaliaro@mmust.ac.ke"
-LECTURER_STAFF_NUMBER = "SPD004"
-LECTURER_PHONE = "0700176843"
-LECTURER_OFFICE = "SPD004"
+LECTURER_NAME = "MMUST Admin"
+LECTURER_EMAIL = "onlinecats@asdo.co.ke"
+LECTURER_STAFF_NUMBER = "MMUST-ADMIN"
+LECTURER_PHONE = ""
+LECTURER_OFFICE = ""
 
 # No seeded student accounts: candidates are identified by the full name and
 # registration number entered on the examination entry page (stored on the attempt).
