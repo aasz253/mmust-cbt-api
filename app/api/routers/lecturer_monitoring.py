@@ -149,8 +149,16 @@ def _purge_attempt(db: Session, attempt: ExaminationAttempt) -> tuple[uuid.UUID,
     db.execute(delete(ExaminationResult).where(ExaminationResult.attempt_id == attempt.id))
     db.execute(delete(ExaminationSession).where(ExaminationSession.attempt_id == attempt.id))
     db.execute(delete(ExaminationViolation).where(ExaminationViolation.attempt_id == attempt.id))
+    attempt_id_str = str(attempt.id)
     db.delete(attempt)
     db.flush()
+    try:
+        from app.api.routers.monitor_ws import HUB
+
+        HUB.frames.pop(attempt_id_str, None)
+        HUB.candidates.pop(attempt_id_str, None)
+    except Exception:
+        pass
     return exam_id, candidate_reg, candidate_name
 
 

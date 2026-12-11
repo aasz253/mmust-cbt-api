@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_db, require_attempt, require_lecturer
 from app.core.database import SessionLocal
 from app.core.security import decode_token
 from app.models import ExaminationAttempt, User
@@ -25,6 +27,9 @@ class _MonitorHub:
     def __init__(self) -> None:
         self.candidates: dict[str, tuple[WebSocket, dict]] = {}
         self.lecturers: dict[str, WebSocket] = {}
+        # Latest camera frame per watched attempt (snapshot fallback when
+        # peer-to-peer video cannot connect). Memory-only, one frame each.
+        self.frames: dict[str, tuple[bytes, float]] = {}
 
     async def broadcast_lecturers(self, payload: dict) -> None:
         for ws in list(self.lecturers.values()):
@@ -35,6 +40,44 @@ class _MonitorHub:
 
 
 HUB = _MonitorHub()
+
+MAX_FRAME_BYTES = 300_000
+
+
+@router.post("/examinations/{exam_id}/candidate/frame", status_code=status.HTTP_204_NO_CONTENT)
+async def upload_camera_frame(
+    exam_id: uuid.UUID,
+    request: Request,
+    attempt: ExaminationAttempt = Depends(require_attempt),
+) -> Response:
+    """Store the candidate's latest camera frame (snapshot fallback).
+
+    The exam page uploads a small JPEG every ~2.5s only while a lecturer is
+    watching this attempt, so NATs that block peer-to-peer video still let
+    the lecturer see the candidate over plain HTTPS."""
+    body = await request.body()
+    if len(body) > MAX_FRAME_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Frame too large")
+    if body:
+        HUB.frames[str(attempt.id)] = (body, time.time())
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/lecturer/attempts/{attempt_id}/frame")
+def get_camera_frame(
+    attempt_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _lecturer: User = Depends(require_lecturer),
+) -> Response:
+    frame = HUB.frames.get(str(attempt_id))
+    if frame is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No camera frame received yet")
+    data, _ts = frame
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 def _candidate_info(db: Session, attempt: ExaminationAttempt) -> dict:
@@ -113,6 +156,7 @@ async def monitor_ws(
             current = HUB.candidates.get(attempt_id)
             if current is not None and current[0] is ws:
                 del HUB.candidates[attempt_id]
+                HUB.frames.pop(attempt_id, None)
                 await HUB.broadcast_lecturers(
                     {"type": "candidate_offline", "attempt_id": attempt_id}
                 )
