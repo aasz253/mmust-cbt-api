@@ -1,0 +1,31 @@
+name: Keep Render API awake (mirror)
+
+# Second, independent keep-alive caller (this file reaches the public
+# mirror repo's root .github/workflows via the backend subtree mirror).
+# The private mmust-cbt repo runs the same ping every 5 minutes; this
+# public mirror runs every 6 minutes so a delay on one GitHub scheduler
+# does not let the free Render instance spin down (15 min idle limit).
+
+on:
+  schedule:
+    - cron: "*/6 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: render-keep-alive-mirror
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    name: Ping Render health endpoint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /api/health
+        run: |
+          curl -fsS --retry 3 --retry-delay 15 --max-time 120 \
+            https://mmust-cbt-api.onrender.com/api/health
+          echo
+          curl -fsS --max-time 120 \
+            https://mmust-cbt-api.onrender.com/api/examinations/candidate \
+            -o /dev/null -w "candidate exams HTTP %{http_code}\n"
