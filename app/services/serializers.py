@@ -22,10 +22,13 @@ def exam_total_marks(exam: Examination) -> int:
 
 
 def build_exam_summary(
-    exam: Examination, attempt: Optional[ExaminationAttempt] = None
+    exam: Examination,
+    attempt: Optional[ExaminationAttempt] = None,
+    *,
+    include_own_score: bool = False,
 ) -> ExamSummary:
     result = attempt.result if attempt else None
-    visible = bool(result and exam.results_released)
+    visible = bool(result and (exam.results_released or include_own_score))
     return ExamSummary(
         id=exam.id,
         title=exam.title,
@@ -49,9 +52,12 @@ def build_exam_summary(
 
 
 def build_exam_detail(
-    exam: Examination, attempt: Optional[ExaminationAttempt] = None
+    exam: Examination,
+    attempt: Optional[ExaminationAttempt] = None,
+    *,
+    include_own_score: bool = False,
 ) -> ExamDetail:
-    summary = build_exam_summary(exam, attempt)
+    summary = build_exam_summary(exam, attempt, include_own_score=include_own_score)
     lecturer = exam.creator
     return ExamDetail(
         **summary.model_dump(),

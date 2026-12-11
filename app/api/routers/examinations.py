@@ -307,7 +307,7 @@ def candidate_exam(
     attempt: ExaminationAttempt = Depends(require_attempt),
 ) -> ExamDetail:
     exam = _load_exam(db, exam_id)
-    return build_exam_detail(exam, attempt)
+    return build_exam_detail(exam, attempt, include_own_score=True)
 
 
 @router.get("/{exam_id}", response_model=ExamDetail)
@@ -599,9 +599,9 @@ def candidate_submit(
             attempt_id=attempt.id,
             submitted_at=ensure_utc(attempt.submitted_at or utcnow()),
             already_submitted=True,
-            result_visible=bool(exam.results_released and result),
-            result=build_result_public(db, exam, attempt, result) if result and exam.results_released else None,
-            message="This examination was already submitted.",
+            result_visible=bool(result),
+            result=build_result_public(db, exam, attempt, result) if result else None,
+            message="This examination was already submitted. Your score is shown on this page.",
         )
 
     timed_out = ensure_utc(attempt.deadline_at) <= utcnow()
@@ -613,13 +613,9 @@ def candidate_submit(
         attempt_id=attempt.id,
         submitted_at=ensure_utc(result.submitted_at),
         already_submitted=False,
-        result_visible=bool(exam.results_released),
-        result=build_result_public(db, exam, attempt, result) if exam.results_released else None,
-        message=(
-            "Examination submitted and marked. Results are available."
-            if exam.results_released
-            else "Examination submitted successfully. Your results will be released by the lecturer."
-        ),
+        result_visible=True,
+        result=build_result_public(db, exam, attempt, result),
+        message="Examination submitted and marked. Your score is shown on this page.",
     )
 
 
