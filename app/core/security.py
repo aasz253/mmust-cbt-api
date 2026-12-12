@@ -22,6 +22,16 @@ def hash_password(password: str) -> str:
     return _password_hasher.hash(password)
 
 
+# PINs (8 digits, rate-limited, short-lived per exam) use a low-memory
+# argon2 profile so dozens of simultaneous candidate starts cannot OOM a
+# small instance: each verify allocates ~4 MB instead of ~19 MB.
+_pin_hasher = PasswordHasher(time_cost=1, memory_cost=4096, parallelism=1)
+
+
+def hash_pin(pin: str) -> str:
+    return _pin_hasher.hash(pin)
+
+
 def verify_password(password: str, password_hash: str) -> bool:
     try:
         return _password_hasher.verify(password_hash, password)

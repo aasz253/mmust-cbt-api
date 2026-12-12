@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import uuid
 from datetime import timedelta
 
@@ -43,6 +44,16 @@ from app.services.serializers import (
 from app.utils.time import ensure_utc, seconds_remaining
 
 router = APIRouter(prefix="/examinations", tags=["Examinations"])
+
+
+# Cap concurrent PIN verifications: argon2 is CPU/memory heavy and a burst
+# of simultaneous starts must never OOM a small free-tier instance.
+_PIN_VERIFY_SEMAPHORE = threading.BoundedSemaphore(4)
+
+
+def _verify_pin(supplied_pin: str, pin_hash: str) -> bool:
+    with _PIN_VERIFY_SEMAPHORE:
+        return verify_password(supplied_pin, pin_hash)
 
 
 def _load_exam(db: Session, exam_id: uuid.UUID) -> Examination:
@@ -163,7 +174,7 @@ def candidate_start_by_pin(
         if (
             ensure_utc(exam.starts_at) <= now <= ensure_utc(exam.closes_at)
             and exam.exam_pin_hash
-            and verify_password(supplied_pin, exam.exam_pin_hash)
+            and _verify_pin(supplied_pin, exam.exam_pin_hash)
         ):
             matched = exam
             break
@@ -227,7 +238,7 @@ def _start_candidate_attempt(
         if (
             pin_row is None
             or not supplied_pin
-            or not verify_password(supplied_pin, pin_row.pin_hash)
+            or not _verify_pin(supplied_pin, pin_row.pin_hash)
         ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -239,7 +250,7 @@ def _start_candidate_attempt(
     elif exam.exam_pin_hash and not pin_already_verified:
         # Whole-exam PIN: one lecturer-issued PIN for every candidate.
         supplied_pin = (pin or "").strip()
-        if not supplied_pin or not verify_password(supplied_pin, exam.exam_pin_hash):
+        if not supplied_pin or not _verify_pin(supplied_pin, exam.exam_pin_hash):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=(

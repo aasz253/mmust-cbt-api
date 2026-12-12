@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import require_lecturer
 from app.core.database import get_db
-from app.core.security import hash_password, utcnow
+from app.core.security import hash_password, hash_pin, utcnow
 from app.models import (
     AttemptStatus,
     CandidatePin,
@@ -409,9 +409,9 @@ def generate_candidate_pins(
             )
         )
         if row is None:
-            db.add(CandidatePin(examination_id=exam.id, registration_number=reg, pin_hash=hash_password(pin)))
+            db.add(CandidatePin(examination_id=exam.id, registration_number=reg, pin_hash=hash_pin(pin)))
         else:
-            row.pin_hash = hash_password(pin)
+            row.pin_hash = hash_pin(pin)
         pins.append({"registration_number": reg, "pin": pin})
     db.flush()
     write_audit(
@@ -480,7 +480,7 @@ def generate_exam_pin(
     for an exam, take precedence over the shared exam PIN."""
     exam = _load_exam(db, exam_id)
     pin = f"{secrets.randbelow(100_000_000):08d}"
-    exam.exam_pin_hash = hash_password(pin)
+    exam.exam_pin_hash = hash_pin(pin)
     write_audit(
         db,
         actor_id=lecturer.id,
